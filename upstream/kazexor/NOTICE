@@ -1,0 +1,264 @@
+Morphe NOTICE
+=============
+
+7c. Project Name Restriction
+----------------------------
+
+This license does not grant permission to use the name "Morphe", or any
+name, logo, or branding that is confusingly similar, as the name or
+primary identifying mark of any modified version, fork, or derivative work.
+
+Any redistribution or derivative work must adopt a distinct name and
+branding that clearly differentiates it from the Morphe project and does
+not cause confusion as to source or origin.
+
+References to Morphe are permitted solely for descriptive compatibility
+purposes (e.g., "compatible with Morphe" or "XYZ patches for use with Morphe"),
+provided that such references:
+
+- Are accurate, factual, and non-misleading;
+- Do not suggest authorship by the Morphe project; and
+- Appear only in a secondary or descriptive context, not as part of the product or project name.
+
+Third-party code & attributions
+===============================
+
+Portions of KazeXor Patches are derived from or inspired by open-source community
+projects under GPL-3.0:
+- Nezumi-2711/morphe-patches (core Zalo patch suite, Zaxor Settings framework,
+  call recording, rich text formatting, media saving, Chat File Keeper, bug log)
+- zeldrisho/morphe-patches (Google Drive / microG backup, expired media access,
+  backup age limit removal, promo notification filter, telemetry hardening)
+- MrZen287/zensetting-patches (call ended toast suppression)
+- rustybrozen/anhpan-patches (high video quality compression override)
+- mnhqngl/quang-patches (Google Photos picker package redirect)
+- ElectroHeavenVN/morphe-patches & ZaloXposed, amarinne/zalo-patch,
+  longkrichamp-sketch/ZaloX (Zalo internals research & story view research)
+- RyuuseiAkira/locket-patches (Locket Widget HBC v96 single-pass patch engine,
+  in-app Locket Patches settings UI, JSON settings backup/restore, Gold/camera/privacy/
+  history/widget suite, Always-on flash, Selfie screen-flash boost, Video autoplay & data
+  saver, App & chat biometric lock, Local friend feed & notification mute, Bulk save
+  moments, Chat conversation export, Default start tab, viewfinder drawer & RC explorer)
+- toidicakhia/morphe-app-patches (Locket Firebase X-Android-Cert spoofing,
+  microphone toggle & RECORD_AUDIO permission bridge, friend-list username display,
+  extra decorative caption presets, VisionCamera FHD_4_3 photo resolution cap &
+  speed-first JPEG fallback, SSL pinning bypass, upload size debug, public
+  locket.cam celebrity lookup, Play Integrity username search fallback, Keep deleted
+  Lockets, Global custom app font, Gold theme accent color palette, Always show email
+  sign-in, universal camera zoom overlay button visibility, interactive quick zoom
+  picker concepts, and granular caption category filtering)
+- MorpheApp/morphe-patches (GPL-3.0: universal Disable Play Store auto-updates
+  manifest versionCode + in-app PackageInfo spoofing pattern; share link sanitization,
+  LoudnessEnhancer sound boost, player overlay button declutter, fill-screen video zoom,
+  display refresh rate control, and haptic feedback disabling concepts)
+- semicoloncolonel/mobile-morphe-patches (Netflix non-root patch research, libnfkill.so
+  native tamper bypass, hidden_genres.tsv secret category catalog, player controls,
+  rotation lock, still-watching, pause-timeout, background/PiP, cellular bitrate cap,
+  Play Store rating prompt suppression, per-app proxy routing, and device/carrier/network
+  privacy research)
+- ajstrick81/morphe-androidtv-patches (GPL-3.0: Netflix network fingerprint minimization
+  research)
+- johninnld/nl-morphe-patches (Google Maps 26.47.00 core compatibility, native Android
+  Auto host projection maps-car, external road alerts provider interface, System Voice
+  navigation, microG-RE & original microG support, Pixel Power Saving mode, Offline Saved
+  Places & Timeline, Speed/Flock cameras, and Play Services bypass)
+- bearinmindcat/morphe-patches (Ungoogled Google Maps v2.10.4 refinements: ScrollRow,
+  MediaPanel, ReviewCounts, AppLanguage, ScreenCapture, SearchAds, BlackTheme, LightMap,
+  MapRegion, RectangleShapes, BluePin, LegacyIcon, BetterOfflineMaps, HideScreenshotShare,
+  NavigationReviewCounts, AnyMediaApp, MediaPanelClosable, and FollowPlayingMedia)
+- v1rtu0s/morphe-googlemaps-blitzer (Blitzer.de / Atudo live mobile speed camera alerts
+  and Directions Route Preview speed camera support, commit 3cddd98)
+- fangkampanat/google-maps-automotive-patches & fangkampanat/gmaps-patches (BYD EV battery
+  & range navigation card integration and ElevenLabs AI navigation voice synthesis UI)
+- ShindouAris/morphe-patches (elevate right navigation buttons, modded YouTube Music
+  mini-player, Picture-in-Picture toggle, Android 15/16 Live Update toggle, and non-root
+  VIETMAP LIVE AppWidgetHost reader concept, commit c1c222e)
+- Dan1elTheMan1el/Morphe-Patches (show all map icons while navigating, 3D navigation
+  vehicle in all travel modes, Find Hub people on Android Auto, Ditto 3D vehicle, and
+  Pokémon GO auto-catcher stats)
+- selim-durmus/ungoogled-maps-local-enhancements (offline Home & Work shortcut chips and
+  on-device local label & saved-place search suggestions)
+- shuili1013/Maps-AA-AnyMode-Morphe (Android Auto unrestricted travel modes, two-wheeler
+  default, and template-only manifest mode)
+- kennyric/byd-maps-patches, Johnnycyan/waze-morphe-patches, bartlomiejfornalczyk/morphe-patches,
+  rhubarbshoelaces/morphe-patches, richomeless/x-swipe-patch (Google Maps cross-verification)
+- Allvoid/arsound (SoundCloud software 10-band biquad EQ / reverb / ITU-R BS.1770
+  loudness normalizer DSP, ExoPlayer stream cache control, Android Auto SDUI Home &
+  Up Next queue export, Play Next FIFO queue ordering, Whole Cover player, 120Hz
+  Smooth UI fixes, and dynamic cover-tinted player widget heart)
+- 2kshoka/morphe-patches (SoundCloud AGSL Liquid Glass tab bar refraction/dispersion
+  shaders, spring sliding lens, and circular Sleep Timer dial & engine)
+- longthree1/morphe-patches, johninnld/nl-morphe-patches, Hoo-dles/morphe-patches,
+  V4n1X/morphe-patches, kondratjev/morphe-patches, and lootdev78/psylos-morphe-patches
+  (SoundCloud playback ergonomics, AMOLED/Material You theming, bottom navigation bar
+  customization, feed repost filtering, Android 13+ notification artwork & Android 14+
+  foreground service reliability research)
+- SysAdminDoc/HushMessenger and Andrew Liang morphe-patches (GPL-3.0: Messenger non-root
+  signature trust recovery, coexistence permission namespacing, Redex string-table plugin
+  kill-switch research, delivery/read receipt seams, xHE-AAC transcoding, chat-head
+  TextureView fix, open-chat sound, and telemetry hardening research)
+- RookieEnough/De-Vanced, Prophet1218/Facebook-patches, rushiforai/morphe-patches,
+  and mnhqngl/quang-patches (GPL-3.0: Messenger ad/declutter research, typing & story
+  privacy concepts, and Google Photos picker package redirection)
+- C10udburst/MessengerEx (MIT: Analytics2 upload service entrypoint research)
+- YMGPwcca/FacebookGoodies (Apache-2.0: independent public reference for Messenger 589
+  inbox ad filtering concepts; no source code copied)
+- ImNoammm/Noams-Morphe-Patches, hyzor/hyzor-morphe-patches, PrathxmOp/Prathxm-Patches,
+  quwi26/Quwis-Patches, salmanbappi/Quwis-Patches, and VenusIsJaded/Prathxm-Patches
+  (GPL-3.0: Chess.com 4.10.33 core Morphe architecture, local Stockfish 19 post-game
+  analysis & Game Review, per-ABI Stockfish bundling, Lichess Puzzles, Arrows in games
+  & reviews, Great & Brilliant moves heuristics, LAN sf-bridge PC offloading & subnet
+  discovery, Lichess Cloud Eval & Syzygy Tablebase, Blindfold, All-square coordinates,
+  Move speech TTS, Arcade animations, Time controls under a minute, AMOLED/Accent/Board
+  colors, Home & Bottom bar customization, Global Crash Handler, App Logs, EMUI adaptive
+  launcher icon fix, opt-in Discord Rich Presence, and strict online-game fair-play gate)
+- Official Stockfish 19 (GPL-3.0, https://github.com/official-stockfish/Stockfish) and
+  Lichess CC0 Puzzle Database (https://database.lichess.org/)
+- SysAdminDoc/HushThreads, SysAdminDoc/Hushfacebook, and SysAdminDoc/HushGram (GPL-3.0:
+  Threads 457.0.0.57.74 core patch suite, WCAG 2.2 AA settings framework, Master Pause &
+  CrashGuard safe mode, JSON settings backup/restore, feed/comment filtering, analytics
+  & screenshot detection blocking, media/carousel saving, pure black & floating tab bar,
+  custom fonts, and re-signed build screen restoration)
+- durgesh0505/chiggi_morphe_patches, MrxSiN/ThreadsHideAds, and kareemlukitomo/morphe-patches
+  (GPL-3.0: Threads ad removal, AD_ID stripping, and packaging parity cross-verification)
+- Material Design Icons / Pictogrammers (Apache-2.0: vector icon paths in Threads X0R UI)
+- Instagram X0R upstream open-source research attributions (GPL-3.0 / MIT; clean-room
+  structural re-implementation for Instagram 457.0.0.55.73, zero tainted/unlicensed code):
+  SysAdminDoc/HushGram, MorpheApp/morphe-patches, ReVanced/revanced-patches,
+  anddea/revanced-patches, inotia00/revanced-patches, crimera/piko,
+  Sayan201/jellyfinsta-morphe (Android 12+ PendingIntent.FLAG_IMMUTABLE TOKEN_REQUEST
+  notification registration crash fix, commit c99c8b7),
+  ReSo7200/Instafel, AAK1767/SaveInstants, and the open-source Morphe Instagram ecosystem
+  (see docs/instagram/THIRD_PARTY_NOTICES.md for the complete audited repository list).
+- spicetify/morphe-patches (GPL-3.0: Spotify Cosmos/Esperanto/Wire PlayerBridge,
+  Shuffle+, Trash Bin, Keep Repeat One, Random Song, Hide Podcasts, ShareResult &
+  ShareLink URL sanitization, and XML/Compose theme patching concepts)
+- pablobaro/pablobaro-morphe-patches (GPL-3.0: Spotify DarkPlayer, CustomThemePatch,
+  ChangePackageNamePatch with @string/ and non-prefixed authority rewriting,
+  FixThirdPartyLaunchersWidgetsPatch research, and SanitizeSharingLinksPatch)
+- sircoderin/morphe-patches (GPL-3.0: Spotify RestoreHomeScrollPatch / HomeScrollRestore /
+  HomeListBridge and HomePullToRefreshPatch)
+- sujaan13/spotify-scroll-lock-patches (GPL-3.0: Spotify NowPlayingScrollLockPatch)
+- farbener/shuffle-plus-spotify (GPL-3.0: Spotify Shuffle+ RecentlyPlayed cooldown
+  weighting and CommandShuffle car/Bluetooth trigger)
+- DesmondNdunda/Nightwave (GPL-3.0: Spotify AutoSkipExplicit and AutoSkipVideo)
+- dunecache/oyasumi-patches (GPL-3.0: Spotify DisableSmartShuffleDefaultPatch flags)
+- johninnld/nl-morphe-patches (GPL-3.0: Spotify AndroidAutoSupportPatch CarAppBinder &
+  MediaBrowser host support and non-ad Home video shelf filtering concepts)
+- menipdf-svg/Spotify-patch (GPL-3.0: Spotify MediaCodec/BitmapFactory call-site filter
+  pattern refactored into opt-in live AudioOnlyModePatch and BlockCoverImagesPatch)
+- miercolesv/miercolesv-patches (GPL-3.0: Spotify android-zephyr RemoteConfig speed menu
+  flag discovery; pure DEX only, no native binary shims)
+- WaggBR/Wagg13Patch_Morphe (GPL-3.0: Tinder Unlimited Rewind, Distance First on swipe
+  cards, Block User Button, Google Ads/AdRec/Nimbus removal, Sponsored chat messages,
+  Offer Pill, Plan Banners, Upsell Dialogs, Google Ads WebView Profile.preconnect crash
+  fix, Version Badge, and official certificate signature spoofing for FCM push)
+- Kirby1997/morphe-patches (GPL-3.0: Tinder 17.41.0 Likes You Gold upsell modal,
+  Watch-an-Ad Bouncer/Rewind rewarded-video sheets, LaunchPaywallFlow & PaywallDialogFragment
+  opt-in paywall suppression, and manual-safe CMP/TCF consent prompt suppression)
+- AWTMODS/AWT-Patches (GPL-3.0: early community Tinder ad, banner, and paywall surface
+  discovery references)
+- Wave J multi-app upstream GPL-3.0 parity & synchronization attributions (v1.61.0):
+  ShindouAris/morphe-patches@614d776f (Google Maps Debug log export, Android 11+ exit
+  reason diagnostics, MicroG-RE 7.5.0/7.5.1-dev.1 OAuth guidance & 26.49.00 migration
+  references), selim-durmus/ungoogled-maps-local-enhancements@4e578736 & @551967ac
+  (Google Maps 26.49.00 local label/saved-place refinements), Nezumi-2711/morphe-patches@84c0faae
+  (Zalo non-ChatRow recalled timestamp hooks & MicroG Google Maps bridge with certificate
+  pinning), toidicakhia/morphe-app-patches@34a226fd & RyuuseiAkira/locket-patches@ee5b2ef4
+  (Locket 1.247.3 MediaPlayer/playback & history parity), Allvoid/arsound@82281b10
+  (SoundCloud rolling fsync crash log & Android 11+ ApplicationExitInfo diagnostics),
+  hyzor/hyzor-morphe-patches@0c836260 (Chess.com post-game FEN study & Lichess parity),
+  Prophet1218/Facebook-patches@e5b91a3b (Messenger 589+ quick reply & inbox hygiene research),
+  Sayan201/jellyfinsta-morphe (3.13.4 Settings-screen Liquid Glass dock hide parity),
+  SysAdminDoc/HushGram (Instagram KeepStoriesPlayingOnZoom & StoryNameRoom parity), and
+  spicetify/morphe-patches (Spotify Skip Song Parts, Queue Time Calculator & Play Next
+  Queue non-DRM Esperanto parity).
+
+- Wave K multi-app expansion & Instagram Wave 4 upstream GPL-3.0 attributions:
+  - Google Photos X0R (8.3.0.1035852144, 30 compliant non-root patches, zero Pixel/storage
+    entitlement spoofing): Akash-Sriram/morphe-patches (Google Photos 8.3.0 UI/banner/upsell
+    & privacy research), bearinmindcat/morphe-patches, lokesh-sparrow/morphe-patches,
+    RookieEnough/De-Vanced, rushiforai/morphe-patches, and MorpheApp/morphe-patches (MicroG-RE
+    GmsCore support & Disable Play Store auto-updates).
+  - Discord X0R (356.11 - Stable, 48 compliant non-root patches, dynamic HBC98 JS bridge,
+    zero paid-Nitro/ToS-abuse bypasses): Kevz-ozz/Bettercord, fyfixCOM/Fifix,
+    VenusIsJaded/Discord-Patches, JAPofc/JaPatch, and Lildanlid1/discord-patches
+    (React Native / Hermes bundle feature & declutter research).
+  - Facebook X0R (589.0.0.103.55, 24 verified zero-stub non-root patches, Meta coexistence):
+    SysAdminDoc/Hushfacebook, Prophet1218/Facebook-patches, andrewliang25/morphe-patches,
+    Just-a-lurker/facebook-patches, and RookieEnough/De-Vanced (Meta coexistence, feed-unit
+    filtering, translated x86 start fix, BrowserLite external redirect, and trust recovery).
+  - Instagram X0R Wave 4 (457.0.0.55.73, +8 verified non-root patches -> 108 total):
+    SysAdminDoc/HushGram and Prophet1218/iris-patches (TranslatedStart x86 mprotect guard,
+    TextureView video glass, VP9-over-AV1 preference, MediaStore/EXIF gallery location privacy,
+    Blend visit suppression, guessed navigation bar bottom-space removal, Save collections tray
+    skip, and Home scroll-place preservation across warm-start/alarm/backstack resets).
+
+- Wave L universal 14-app overhaul & upstream GPL-3.0 synchronization attributions:
+  - SysAdminDoc/HushGram@f222a8e0 (GPL-3.0: Android 17 hardware RenderEffect.createBlurEffect
+    driver probe concept adapted into shared-ui AuroraGraphics.isGpuBlurOperational()).
+  - SysAdminDoc/HushFacebook@08dce2f5 & @02864a2c (GPL-3.0: Breakpad ANR-safe daemon
+    Os.kill(myPid, SIGKILL) process termination in AuroraMotion.killProcessCleanly() and
+    long-press copy feature name helper in AuroraComponents.attachCopyFeatureNameOnLongPress()).
+  - fyfixCOM/Fifix@643967ad (GPL-3.0: Discord React Native / Hermes stability research).
+  - spicetify/morphe-patches@09c1a516 (GPL-3.0: Spotify TalkBack accessibility label parity).
+
+- Wave M multi-app feature superset expansion (+80 verified zero-stub patches across
+  Facebook, Instagram, Discord, Messenger, SoundCloud, and Spotify; GPL-3.0 attributions):
+  - SysAdminDoc/HushFacebook, andrewliang25/morphe-patches & MorpheApp/morphe-patches
+    (Facebook X0R +29 superset expansion: Disable Audience Network, Block Instant Games ads,
+    Hide sponsored profile posts, Block promotional notifications, Following feed on Home,
+    Hide seen posts, Keep post dates, Hide Meta AI comment summaries, Hide carrier data
+    banners, Hide reel interest prompts, Hide chat read receipts, Hide typing indicator,
+    Don't save search history, Don't send reel watch history, Skip location prompts, View
+    stories anonymously, Original quality chat media, Upload Stories in HD, Longer music on
+    photo stories, Save files to Downloads, Tag suggestions only after @, Hide Reels tab dot,
+    Hide tab badges, Show View profile on Marketplace sellers, Hide Get Messenger card, Turn
+    off haptics, Use the phone's emoji, Stop update prompts, and Disable Play Store updates).
+  - SysAdminDoc/HushGram, crimera/piko & SatanMerde/D-moniakPatches (Instagram X0R +20
+    superset expansion: Hide Instants, Primary & General inbox tabs, Split notes row,
+    Community Standards & Plus upsell hiding, NDX contacts/location popup skip, Loop story,
+    Smooth story opening, Story exact timestamp, Reels pinch-zoom/top-bar/2x-label controls,
+    Activity bubbles, Profile notes, Tab swipe lock, Comments no-keyboard, Keep Home top bar,
+    Back leaves Home, Audio/tag icons & Comment emoji row).
+  - Kevz-ozz/Bettercord-Patches, fyfixCOM/Fifix, VenusIsJaded/Venus-Patches, JAPofc/JaPatch &
+    Lildanlid1/discord-patches (Discord X0R +26 policy-clean superset expansion:
+    Invite/Mention/Duplicate/Caps guards, Clipboard link scrubber, Reduced motion, Freeze
+    animated stickers, Suppress link embeds, Server onboarding/pin/incoming-typing UI cleanup,
+    Composer formatting/emoticons/tidy/clamp/dice/coin/spoiler/snippets/silent/copy-metadata
+    tools, Auto-mute new servers, Auto-leave empty/deafened voice, Quiet in-call banners,
+    Spotify deep-links & Pastel OLED role colors; strictly zero paid-Nitro bypasses and zero
+    account-risk ToS exploits).
+  - Just-a-lurker/messenger-morphe-patches (Messenger X0R +2: Disable Audience Network
+    manifest protection and structural Remove QuickSnap patch with zero hardcoded Redex names).
+  - Hoo-dles/morphe-patches & hhgddd184-pixel/morphe-patches-sc (SoundCloud X0R +2: SDUI
+    Home section filter and Top bar Upload & Notification Bell icon visibility hooks).
+  - pablobaro/pablobaro-morphe-patches (Spotify X0R +1: read-only, zero-obfuscation,
+    secret-redacted Diagnose Spotify client diagnostic observer).
+
+- Wave O Ultimate Ecosystem Expansion & First-Class CapCut X0R (GPL-3.0 attributions):
+  - kveld9/kveld-extra-morphe-patches (Codeberg @bab4d317, GPL-3.0: CapCut X0R eligible
+    telemetry neutralization, locale assets slimmer, unused ad native library slimmer,
+    v2-boot official API endpoint redirect, and VPN/proxy compatibility research; plus
+    Instagram review prompt & permission stripper research).
+  - durgesh0505/chiggi_morphe_patches (GitHub @15ee9222, GPL-3.0: CapCut X0R refined
+    telemetry boundaries preserving TicketGuardProvider/BDInstallProvider, Helios
+    ValidDomainManager functional host allowlist, login nag suppression preserving auth,
+    forced update suppression, and side-by-side package coexistence).
+  - SysAdminDoc/HushGram (@39ec39c), crimera/piko (@969c49f), Sayan201/jellyfinsta-morphe
+    (@c63d25a), southstar21dev/southstar21-patches (@b5de90d), and aic0d3r/oxbow (@af5f94b)
+    (GPL-3.0: Instagram X0R Wave O superset expansion — zero-Redex playback, DM, feed,
+    comments, reels, stories, profile, appearance, and battery/cache capabilities).
+  - fyfixCOM/fifix (@d114fb5), Kevz-ozz/Bettercord-Patches (@fd11e62), JAPofc/japatch
+    (@365f29c), and lildanlid1/Cordly (@a468e7e) (GPL-3.0: Discord X0R Wave O strictly
+    policy-clean HBC98 JS + native ergonomics, chat metadata, navigation, voice, media,
+    and accessibility superset expansion — zero Nitro/badge/self-bot/token bypasses).
+  - SysAdminDoc/HushFacebook (@d512a10), Just-a-lurker/facebook-morphe-patches (@1e3dba7),
+    andrewliang25/morphe-patches (@e3f2a01), and RookieEnough/De-Vanced (@2ed98b3) (GPL-3.0:
+    Facebook X0R Wave O zero-Redex feed, media, privacy, reels, stories, groups/marketplace,
+    and UI customization superset expansion).
+
+Portions of the Zalo Liquid glass navigation bar extension
+(extensions/zalo/src/main/java/app/zaxor/extension/zalo/navigation/liquidglass/)
+are derived from QWEA0/Liquid-Glass-Android, Copyright (c) 2025-2026 pandadog,
+licensed under the MIT License. The full license text is kept in each derived file.
