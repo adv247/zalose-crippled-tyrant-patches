@@ -1,0 +1,54 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Mirror primary upstream (kazexor-patches@main)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch main https://github.com/k4z3x0r/kazexor-patches.git /tmp/kazexor
+          echo "UP_SHA=$(git -C /tmp/kazexor rev-parse HEAD)" >> "$GITHUB_ENV"
+          mkdir -p upstream/kazexor
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/kazexor/ upstream/kazexor/
+          echo "$(git -C /tmp/kazexor rev-parse HEAD)" > upstream/kazexor.sha
+
+      - name: Check secondary reference repos
+        run: |
+          set -euo pipefail
+          : > /tmp/secondary.md
+          for r in Nezumi-2711/morphe-patches zeldrisho/morphe-patches mnhqngl/quang-patches rustybrozen/anhpan-patches ElectroHeavenVN/morphe-patches segfawlt/morphe-patches-zalo; do
+            sha=$(curl -fsS -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/$r" | jq -r .default_branch | xargs -I{} curl -fsS -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/$r/commits/{}" | jq -r .sha || echo unknown)
+            echo "| $r | $sha |" >> /tmp/secondary.md
+          done
+          python3 - <<'PY'
+          import re
+          t = open('UPSTREAMS.md').read()
+          rows = open('/tmp/secondary.md').read()
+          t = re.sub(r'(<!-- SECONDARY:START -->\n).*?(<!-- SECONDARY:END -->)', lambda m: m.group(1) + '| Repo | Latest commit |\n|---|---|\n' + rows + m.group(2), t, flags=re.S)
+          open('UPSTREAMS.md', 'w').write(t)
+          PY
+
+      - name: Commit changes
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then echo 'No upstream changes'; exit 0; fi
+          git commit -m "sync: kazexor-patches @ ${UP_SHA::7}"
+          git push
