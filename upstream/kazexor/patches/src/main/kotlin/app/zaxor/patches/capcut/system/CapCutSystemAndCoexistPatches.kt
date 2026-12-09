@@ -1,33 +1,47 @@
 // patches/src/main/kotlin/app/zaxor/patches/capcut/system/CapCutSystemAndCoexistPatches.kt
-// Kotlin / Morphe Patcher 2.7 (JVM 11, Android API 26) / 7 System, Diagnostics & Coexistence Patches (2 Eligible Upstream + 5 Original)
+// Kotlin / Morphe Patcher 2.7 (JVM 11, Android API 26) / 9 System, Diagnostics & Coexistence Patches (2 Eligible Upstream + 7 Original)
 
 package app.zaxor.patches.capcut.system
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.stringOption
+import app.morphe.patcher.util.smali.ExternalLabel
 import app.zaxor.patches.capcut.settings.capcutSettingsMenuPatch
 import app.zaxor.patches.capcut.shared.CapCutConstants.CATEGORY_SYSTEM
 import app.zaxor.patches.capcut.shared.CapCutConstants.COMPATIBILITY_CAPCUT
 import app.zaxor.patches.capcut.shared.CapCutConstants.EXTENSION_FILE
 import app.zaxor.patches.capcut.shared.CapCutConstants.EXTENSION_PREFIX
+import app.zaxor.patches.capcut.shared.CapCutConstants.HOOKS_CLASS
 import app.zaxor.patches.capcut.shared.CapCutConstants.PRIVACY_BRIDGE_CLASS
+import app.zaxor.patches.capcut.shared.CapCutConstants.SIGNATURE_CLASS
 import app.zaxor.patches.capcut.shared.CapCutFeatureId
 import app.zaxor.patches.capcut.shared.applyCapCutDefault
 import app.zaxor.patches.capcut.shared.capcutFieldRef
+import app.zaxor.patches.capcut.shared.capcutInvokeArgs
+import app.zaxor.patches.capcut.shared.capcutLocalRegisterCount
 import app.zaxor.patches.capcut.shared.capcutMethodRef
+import app.zaxor.patches.capcut.shared.capcutStringRef
+import app.zaxor.patches.capcut.shared.ensureCapCutStartActivityWrapped
 import app.zaxor.patches.capcut.shared.getCapCutOriginalVersionCode
 import app.zaxor.patches.capcut.shared.hookCapCutEarlyReturnFalse
+import app.zaxor.patches.capcut.shared.hookCapCutEarlyReturnVoid
+import app.zaxor.patches.capcut.shared.isCapCutSubtypeOf
 import app.zaxor.patches.capcut.shared.isPatchableBytecode
 import app.zaxor.patches.capcut.shared.markCapCutFeatureApplied
 import app.zaxor.patches.capcut.shared.setCapCutOriginalVersionCode
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.w3c.dom.Element
@@ -38,13 +52,35 @@ private const val DEFAULT_APP_LABEL = "CapCut X0R"
 private val PKG_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$")
 
 // ---------------------------------------------------------------------------
+// 0. Scope Clone Deep Links (Prevents side-by-side 'Open with: CapCut X0R / CapCut' chooser loop)
+// ---------------------------------------------------------------------------
+@Suppress("unused")
+val capcutScopeCloneDeeplinksPatch = patch(
+    name = "Scope internal deep links to own package",
+    description = "Scopes unpackaged internal capcut:// Activity intents to this app's package ID so side-by-side CapCut X0R never pops Android's 'Open with' resolver.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_CAPCUT)
+    category(CATEGORY_SYSTEM)
+    dependsOn(capcutSettingsMenuPatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        markCapCutFeatureApplied(CapCutFeatureId.SCOPE_CLONE_DEEPLINKS)
+        if (ensureCapCutStartActivityWrapped() == 0) {
+            throw PatchException("CapCut: Could not locate Context.startActivity or Activity.startActivityForResult call sites.")
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // 1. Suppress Forced Update Popups (Chiggi — dynamic VersionUpdateService lookup, zero hardcoded "a")
 // ---------------------------------------------------------------------------
 @Suppress("unused")
 val capcutSuppressForcedUpdatePopupsPatch = patch(
     name = "Suppress forced update popups",
     description = "Prevents server-driven forced update dialogs inside VersionUpdateService from interrupting editing sessions (GPL-3.0 upstream credit: durgesh0505/chiggi_morphe_patches).",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_CAPCUT)
     category(CATEGORY_SYSTEM)
@@ -269,7 +305,7 @@ private val capcutClonePkgOption = stringOption(
     description = "Target Android package ID so CapCut X0R installs side-by-side next to stock CapCut.",
     required = true,
 ) {
-    it != null && PKG_REGEX.matches(it) &&
+    it != null && it.length <= 150 && PKG_REGEX.matches(it) &&
         !it.startsWith("android.") &&
         !it.startsWith("com.android.") &&
         !it.startsWith("com.google.android.")
@@ -319,6 +355,7 @@ val capcutChangePackageNamePatch = patch(
             fun renamed(value: String): String = when {
                 value == oldPkg -> newPkg
                 value.startsWith("$oldPkg.") -> newPkg + value.removePrefix(oldPkg)
+                value.startsWith("$oldPkg:") -> newPkg + value.removePrefix(oldPkg)
                 else -> value
             }
 
@@ -403,20 +440,50 @@ val capcutChangePackageNamePatch = patch(
                 "android:name", "android:permission", "android:permissionGroup",
                 "android:readPermission", "android:writePermission",
             )
-            val pkgAttrs = listOf("android:taskAffinity", "android:targetPackage", "android:targetProcesses")
+            val pkgAttrs = listOf("android:taskAffinity", "android:targetPackage", "android:process")
             val allEls = manifest.getElementsByTagName("*")
             for (i in 0 until allEls.length) {
                 val el = allEls.item(i) as? Element ?: continue
                 for (attr in permAttrs) {
                     val v = el.getAttribute(attr)
-                    if (v in declaredPerms || (el.tagName == "uses-permission" && attr == "android:name" && v.startsWith("$oldPkg."))) {
+                    val isUsesPerm = (el.tagName == "uses-permission" || el.tagName == "uses-permission-sdk-23") && attr == "android:name"
+                    if (v in declaredPerms || (isUsesPerm && v.startsWith("$oldPkg."))) {
                         el.setAttribute(attr, renamedAuthority(v))
                     }
                 }
                 for (attr in pkgAttrs) {
                     val v = el.getAttribute(attr)
-                    if (v == oldPkg || v.startsWith("$oldPkg.")) {
+                    if (v == oldPkg || v.startsWith("$oldPkg.") || v.startsWith("$oldPkg:")) {
                         el.setAttribute(attr, renamed(v))
+                    }
+                }
+                val targetProcs = el.getAttribute("android:targetProcesses")
+                if (targetProcs.isNotEmpty() && targetProcs.contains(oldPkg)) {
+                    val rewrittenProcs = targetProcs.split(',').joinToString(",") { tok -> renamed(tok.trim()) }
+                    if (rewrittenProcs != targetProcs) {
+                        el.setAttribute("android:targetProcesses", rewrittenProcs)
+                    }
+                }
+                if (el.tagName == "action") {
+                    val act = el.getAttribute("android:name")
+                    if (act.startsWith("$oldPkg.")) {
+                        el.setAttribute("android:name", renamed(act))
+                    }
+                }
+                if (el.tagName == "category") {
+                    val cat = el.getAttribute("android:name")
+                    if (cat == oldPkg || cat.startsWith("$oldPkg.")) {
+                        el.setAttribute("android:name", renamed(cat))
+                    }
+                }
+                if (el.tagName == "data") {
+                    val scheme = el.getAttribute("android:scheme")
+                    if (scheme == oldPkg) {
+                        el.setAttribute("android:scheme", newPkg)
+                    }
+                    val host = el.getAttribute("android:host")
+                    if (host == "cct.$oldPkg") {
+                        el.setAttribute("android:host", "cct.$newPkg")
                     }
                 }
             }

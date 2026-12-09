@@ -152,7 +152,9 @@ public final class FacebookWaveOFeedMediaHooks {
         boolean hideAds = isWaveOActive("hide_sponsored_reels");
         boolean hideAi = isWaveOActive("hide_ai_detected_posts");
         boolean qualityFilter = isWaveOActive("reels_feed_quality_filter");
-        if (!hideAds && !hideAi && !qualityFilter) return page;
+        boolean hideLowLike = isWaveOActive("fb_hide_low_like_reels");
+        boolean hideWatchBanners = isWaveOActive("fb_hide_marketplace_watch_banners");
+        if (!hideAds && !hideAi && !qualityFilter && !hideLowLike && !hideWatchBanners) return page;
         try {
             String adBaseName = FacebookSettings.getBuildDefault("reel_ad_base");
             List<Object> kept = new ArrayList<>(page.size());
@@ -174,6 +176,14 @@ public final class FacebookWaveOFeedMediaHooks {
                 }
                 if (qualityFilter && isReelMidCardItem(item)) {
                     FacebookLogger.recordHit("reel_midcard_filtered");
+                    changed = true;
+                    continue;
+                }
+                if (hideLowLike && isLowLikeReelUnit(item, false)) {
+                    changed = true;
+                    continue;
+                }
+                if (hideWatchBanners && FacebookWaveVHooks.isMarketplaceOrWatchPromoUnit(item)) {
                     changed = true;
                     continue;
                 }
@@ -227,25 +237,26 @@ public final class FacebookWaveOFeedMediaHooks {
     }
 
     public static String filterMarketplaceResponseBody(String body) {
-        if (body == null || body.length() < 32
-                || !isWaveOActive("hide_sponsored_marketplace")) {
+        if (body == null || body.length() < 32) {
             return body;
         }
-        if (!body.contains("Marketplace") && !body.contains("is_sponsored") && !body.contains("sponsored_data")) {
-            return body;
+        String current = body;
+        if (isWaveOActive("hide_sponsored_marketplace")
+                && (current.contains("Marketplace") || current.contains("is_sponsored") || current.contains("sponsored_data"))) {
+            try {
+                String trimmed = current.trim();
+                if (trimmed.startsWith("{")) {
+                    JSONObject root = new JSONObject(trimmed);
+                    boolean[] removed = new boolean[]{false};
+                    stripMarketplaceSponsoredNodes(root, removed, 0);
+                    if (removed[0]) {
+                        FacebookLogger.recordHit("marketplace_sponsored_filtered");
+                        current = root.toString();
+                    }
+                }
+            } catch (Throwable ignored) {}
         }
-        try {
-            String trimmed = body.trim();
-            if (!trimmed.startsWith("{")) return body;
-            JSONObject root = new JSONObject(trimmed);
-            boolean[] removed = new boolean[]{false};
-            stripMarketplaceSponsoredNodes(root, removed, 0);
-            if (removed[0]) {
-                FacebookLogger.recordHit("marketplace_sponsored_filtered");
-                return root.toString();
-            }
-        } catch (Throwable ignored) {}
-        return body;
+        return FacebookWaveVHooks.filterMarketplaceAndWatchBannerJson(current);
     }
 
     private static void stripMarketplaceSponsoredNodes(Object node, boolean[] removed, int depth) {
@@ -313,34 +324,35 @@ public final class FacebookWaveOFeedMediaHooks {
 
     public static List filterSearchModules(List modules) {
         if (modules == null || modules.isEmpty()) return modules;
+        List current = modules;
         boolean hideAds = isWaveOActive("hide_sponsored_search");
         boolean hideAi = isWaveOActive("hide_meta_ai_search");
-        if (!hideAds && !hideAi) return modules;
-        try {
-            List<Object> kept = new ArrayList<>(modules.size());
-            boolean changed = false;
-            for (Object mod : modules) {
-                if (mod == null) {
-                    kept.add(null);
-                    continue;
+        if (hideAds || hideAi) {
+            try {
+                List<Object> kept = new ArrayList<>(current.size());
+                boolean changed = false;
+                for (Object mod : current) {
+                    if (mod == null) {
+                        kept.add(null);
+                        continue;
+                    }
+                    String roleStr = extractSearchModuleRole(mod);
+                    if (hideAds && isSponsoredSearchRole(roleStr, mod)) {
+                        FacebookLogger.recordHit("search_ad_filtered");
+                        changed = true;
+                        continue;
+                    }
+                    if (hideAi && isMetaAiSearchModule(roleStr, mod)) {
+                        FacebookLogger.recordHit("search_meta_ai_filtered");
+                        changed = true;
+                        continue;
+                    }
+                    kept.add(mod);
                 }
-                String roleStr = extractSearchModuleRole(mod);
-                if (hideAds && isSponsoredSearchRole(roleStr, mod)) {
-                    FacebookLogger.recordHit("search_ad_filtered");
-                    changed = true;
-                    continue;
-                }
-                if (hideAi && isMetaAiSearchModule(roleStr, mod)) {
-                    FacebookLogger.recordHit("search_meta_ai_filtered");
-                    changed = true;
-                    continue;
-                }
-                kept.add(mod);
-            }
-            return changed ? kept : modules;
-        } catch (Throwable ignored) {
-            return modules;
+                if (changed) current = kept;
+            } catch (Throwable ignored) {}
         }
+        return FacebookWaveVHooks.filterPymkGroupsSearchModules(current);
     }
 
     private static String extractSearchModuleRole(Object mod) {
@@ -451,8 +463,41 @@ public final class FacebookWaveOFeedMediaHooks {
                 FacebookLogger.recordHit("advanced_feed_filtered");
                 return true;
             }
+            if (isWaveOActive("fb_hide_low_like_reels") && isLowLikeReelUnit(feedUnitObj, true)) {
+                return true;
+            }
         } catch (Throwable ignored) {}
         return false;
+    }
+
+    private static boolean isLowLikeReelUnit(Object unit, boolean requireReelHint) {
+        if (unit == null) return false;
+        String repr = String.valueOf(unit).toLowerCase(Locale.ROOT);
+        if (requireReelHint && !repr.contains("reel") && !repr.contains("short_form_video") && !repr.contains("fb_shorts")) {
+            return false;
+        }
+        int likeCount = extractReactionCount(readStoryFeedback(unit), repr);
+        if (likeCount < 0) return false;
+        int threshold = 100;
+        try {
+            String rawMin = FacebookSettings.getStringSetting("fb_min_reel_likes", "100");
+            threshold = Integer.parseInt(rawMin.trim());
+        } catch (Throwable ignored) {}
+        return FacebookWaveOInnovationsHooks.shouldHideLowLikeReel(likeCount, threshold);
+    }
+
+    private static int extractReactionCount(Object feedback, String fallbackRepr) {
+        String text = feedback != null ? String.valueOf(feedback) : fallbackRepr;
+        if (text == null) return -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "(?:like_count|reaction_count|reactors_count)[\"':=\\s]+(\\d{1,7})",
+                java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);
+        if (m.find()) {
+            try {
+                return Integer.parseInt(m.group(1));
+            } catch (Throwable ignored) {}
+        }
+        return -1;
     }
 
     private static boolean isAiDetectedObject(Object unit) {
@@ -538,6 +583,11 @@ public final class FacebookWaveOFeedMediaHooks {
         if (isWaveOActive("hide_meta_upsells")
                 && matchesAnySuffix(pluginName, META_UPSELL_PLUGINS)) {
             FacebookLogger.recordHit("meta_upsell_plugin_hidden");
+            return true;
+        }
+        if (isWaveOActive("fb_hide_stars_support_pill")
+                && pluginName.toLowerCase(Locale.ROOT).contains("starssupport")) {
+            FacebookLogger.recordHit("fb_hide_stars_support_pill");
             return true;
         }
         return false;
@@ -879,6 +929,9 @@ public final class FacebookWaveOFeedMediaHooks {
                     return true;
                 });
             }
+
+            // 6. Quick Copy Clean Post Text & Link (Wave V)
+            FacebookWaveVHooks.addQuickCopyCleanPostMenuItem(menu, ctx, props);
         } catch (Throwable ignored) {}
     }
 

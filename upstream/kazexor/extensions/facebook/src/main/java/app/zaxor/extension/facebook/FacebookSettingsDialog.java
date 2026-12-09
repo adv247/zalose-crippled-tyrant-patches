@@ -409,6 +409,54 @@ public final class FacebookSettingsDialog extends Dialog {
                         FacebookI18n.t("Chữ tiêu đề góc trên Trang chủ", "Custom Home Header Text"),
                         FacebookSettings.KEY_HOME_HEADER_TEXT, "Facebook X0R", 64)), sp);
 
+        if (FacebookSettings.isFeatureActive(FacebookPatchFeature.FB_LIKES_REACTIONS_SHORTCUT)) {
+            row2.addView(AuroraComponents.makeButton(host, aurora,
+                    FacebookI18n.t("Nhật ký Thích", "Likes & Reactions"), 2, v -> {
+                        if (FacebookWaveOInnovationsHooks.openLikesReactionsActivityLog(host)) {
+                            dismiss();
+                        }
+                    }), sp);
+        }
+
+        if (FacebookSettings.isFeatureActive(FacebookPatchFeature.FB_META_VISIBILITY_AUDIT_LIST)) {
+            row2.addView(AuroraComponents.makeButton(host, aurora,
+                    FacebookI18n.t("Minh bạch Meta", "Meta Visibility"), 2, v -> {
+                        AlertDialog dlg = new AlertDialog.Builder(host)
+                                .setTitle(FacebookI18n.t("Minh bạch Công tắc Mạng vs Cục bộ", "Server-Visible vs Local Switches"))
+                                .setMessage(FacebookWaveOInnovationsHooks.buildMetaVisibilityAuditSummary())
+                                .setPositiveButton(FacebookI18n.t("Đóng", "Close"), null)
+                                .create();
+                        FacebookAppLock.secureDialog(dlg);
+                        dlg.show();
+                    }), sp);
+        }
+
+        if (FacebookSettings.isFeatureActive(FacebookPatchFeature.FB_MEDIA_CDN_QUALITY_PREFERENCE)) {
+            String curCdn = FacebookWaveVHooks.getMediaCdnQualityMode();
+            row2.addView(AuroraComponents.makeButton(host, aurora,
+                    "CDN: " + curCdn, 2, v -> {
+                        String next = FacebookWaveVHooks.CDN_QUALITY_HIGH.equals(curCdn)
+                                ? FacebookWaveVHooks.CDN_QUALITY_BALANCED
+                                : (FacebookWaveVHooks.CDN_QUALITY_BALANCED.equals(curCdn)
+                                ? FacebookWaveVHooks.CDN_QUALITY_DATA_SAVER
+                                : FacebookWaveVHooks.CDN_QUALITY_HIGH);
+                        FacebookWaveVHooks.setMediaCdnQualityMode(next);
+                        rebuildUi();
+                    }), sp);
+        }
+
+        if (FacebookSettings.isFeatureActive(FacebookPatchFeature.FB_FEED_SCROLL_POSITION_BOOKMARK)
+                && !FacebookWaveVHooks.getSavedFeedBookmarkStoryId().isEmpty()) {
+            row2.addView(AuroraComponents.makeButton(host, aurora,
+                    FacebookI18n.t("Xóa dấu cuộn", "Clear Feed Bookmark"), 2, v -> {
+                        FacebookWaveVHooks.clearFeedBookmark();
+                        Toast.makeText(host,
+                                FacebookI18n.t("Đã xóa dấu vị trí cuộn bảng tin.", "Cleared feed scroll bookmark."),
+                                Toast.LENGTH_SHORT).show();
+                        rebuildUi();
+                    }), sp);
+        }
+
         ctrlScroll.addView(row2);
         card.addView(ctrlScroll, r2p);
         return card;
@@ -571,7 +619,11 @@ public final class FacebookSettingsDialog extends Dialog {
                 LinearLayout col = new LinearLayout(host);
                 col.setOrientation(LinearLayout.VERTICAL);
                 TextView tvT = new TextView(host);
-                tvT.setText(title);
+                boolean showVisTag = FacebookSettings.isFeatureActive(FacebookPatchFeature.FB_META_VISIBILITY_AUDIT_LIST);
+                String visSuffix = showVisTag
+                        ? (FacebookWaveOInnovationsHooks.isServerVisibleMetaFeature(f.id) ? " [NET]" : " [LOCAL]")
+                        : "";
+                tvT.setText(title + visSuffix);
                 tvT.setTextColor(aurora.textPrimary);
                 tvT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
                 tvT.setTypeface(Typeface.DEFAULT_BOLD);

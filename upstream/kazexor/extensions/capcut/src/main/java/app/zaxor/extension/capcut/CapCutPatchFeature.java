@@ -1,5 +1,5 @@
 // extensions/capcut/src/main/java/app/zaxor/extension/capcut/CapCutPatchFeature.java
-// Java / Android API 26+ / 43 CapCut X0R Toggleable Features (1-to-1 sync with CapCutFeatureId.ALL)
+// Java / Android API 26+ / 80 CapCut X0R Toggleable Features (1-to-1 sync with CapCutFeatureId.ALL; 81 total patches incl. Settings Menu)
 
 package app.zaxor.extension.capcut;
 
@@ -8,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 public enum CapCutPatchFeature {
-    // --- Timeline & Editing Ergonomics (12) ---
+    // --- Timeline & Editing Ergonomics (14) ---
     KEEP_SCREEN_ON_EDITOR(
             "keep_screen_on_editor", Section.EDITOR, true, false,
             "Keep screen on in editor", "Giữ màn hình luôn sáng khi dựng phim",
@@ -81,8 +81,44 @@ public enum CapCutPatchFeature {
             "Hides distracting unread red dots and promotional counters on navigation tabs.",
             "Ẩn các chấm đỏ và bộ đếm thông báo gây mất tập trung trên thanh điều hướng."
     ),
+    ASPECT_RATIO_CINEMA_MATTE(
+            "aspect_ratio_cinema_matte", Section.EDITOR, false, false,
+            "Cinema aspect-ratio preview matte", "Khung tỉ lệ điện ảnh (2.39:1 / 1.85:1 / 4:5)",
+            "Touch-passthrough preview letterbox/pillarbox matte guide (2.39:1, 1.85:1, 4:5, 1:1) inside Editor — never baked into exports.",
+            "Hiển thị khung căn tỉ lệ điện ảnh (2.39:1, 1.85:1, 4:5, 1:1) chỉ xem trước khi dựng phim, không dính vào video xuất."
+    ),
+    WHITE_BALANCE_REF_PILL(
+            "white_balance_ref_pill", Section.EDITOR, false, false,
+            "Color-grading 18% gray & D65 reference bar", "Thanh chuẩn xám 18% & trắng D65 chỉnh màu",
+            "Compact non-interactive neutral black / 18% middle-gray / D65 white swatch tucked at top of Editor for mobile color grading.",
+            "Thanh mẫu chuẩn đen / xám 18% / trắng D65 gọn gàng ở mép trên trình dựng để căn cân bằng trắng khi chỉnh màu."
+    ),
+    CINEMA_MATTE_GUIDES(
+            "cinema_matte_guides", Section.EDITOR, false, false,
+            "Cinema 2.39:1 & 4:5 aspect matte guides", "Khung viền tỷ lệ điện ảnh 2.39:1",
+            "Touch-passthrough preview-only 2.39:1 anamorphic framing lines inside Editor (never baked into exports).",
+            "Hiển thị khung căn bố cục điện ảnh 2.39:1 trong khung xem trước (không dính vào video xuất)."
+    ),
+    GOLDEN_RATIO_OVERLAY(
+            "golden_ratio_overlay", Section.EDITOR, false, false,
+            "Golden ratio & center crosshair overlay", "Lưới tỷ lệ vàng & tâm căn chỉnh",
+            "Touch-passthrough preview-only Fibonacci golden-ratio grid and center crosshair guide inside Editor.",
+            "Hiển thị lưới tỷ lệ vàng Fibonacci và tâm căn chỉnh trực tiếp trong khung dựng phim."
+    ),
+    WORKSPACE_QUICK_PRESETS(
+            "workspace_quick_presets", Section.EDITOR, true, false,
+            "Workspace quick presets", "Chế độ không gian dựng phim nhanh",
+            "Enables 1-tap studio workspace preset switching (Creator, Color-Safe, Privacy, Battery) with Undo.",
+            "Chuyển nhanh bộ cấu hình dựng phim (Sáng tạo, Chỉnh màu, Riêng tư, Tiết kiệm pin) kèm Hoàn tác."
+    ),
+    OFFLINE_EDITING_BANNER(
+            "offline_editing_banner", Section.EDITOR, true, false,
+            "Offline editing status badge", "Huy hiệu trạng thái dựng phim offline",
+            "Shows a subtle non-blocking corner badge inside Editor when editing without network connection.",
+            "Hiển thị huy hiệu góc gọn nhẹ trong trình dựng khi thiết bị đang ngoại tuyến."
+    ),
 
-    // --- Drafts, Projects & Storage (10) ---
+    // --- Drafts, Projects & Storage (13) ---
     PROJECT_NOTES_VAULT(
             "project_notes_vault", Section.DRAFTS, true, false,
             "Local project notes & shot-list vault", "Sổ kịch bản & ghi chú timecode cục bộ",
@@ -143,6 +179,60 @@ public enum CapCutPatchFeature {
             "Build-time slimmer zeroing libapplovin-native-crash-reporter.so without breaking editing codecs.",
             "Vô hiệu hóa thư viện ad-SDK libapplovin-native-crash-reporter.so mà không ảnh hưởng codec."
     ),
+    EXPORT_BATTERY_GUARD(
+            "export_battery_guard", Section.DRAFTS, true, false,
+            "Pre-export low-battery safety guard", "Cảnh báo pin yếu trước khi xuất video",
+            "Checks battery percentage & charging status before rendering and warns early below 15% unplugged to prevent mid-export shutdown.",
+            "Kiểm tra mức pin và trạng thái sạc trước khi render, cảnh báo sớm dưới 15% để tránh sập nguồn hỏng dự án."
+    ),
+    AUTO_TRIM_CACHE_ON_BG(
+            "auto_trim_cache_on_bg", Section.DRAFTS, false, false,
+            "Auto-trim temp cache on background", "Tự dọn cache tạm khi ẩn app (>512 MB)",
+            "Automatically trims scratch/thumbnail caches on background exit when exceeding threshold while strictly protecting Projects/ drafts.",
+            "Tự động giải phóng cache tạm khi thoát nền nếu vượt ngưỡng 512 MB trong khi vẫn khóa bảo vệ thư mục Projects/."
+    ),
+    PINNED_PROJECTS_LEDGER(
+            "pinned_projects_ledger", Section.DRAFTS, true, false,
+            "Pinned projects & tag ledger", "Ghim & phân loại dự án ưu tiên",
+            "Lets you pin favorite local CapCut drafts to the top of Draft Inspector with persistent JSON backup support.",
+            "Cho phép ghim các dự án CapCut đang làm dở lên đầu bảng Soi dự án và sao lưu cùng JSON."
+    ),
+    DRAFT_HEALTH_VERIFIER(
+            "draft_health_verifier", Section.DRAFTS, true, false,
+            "Local draft health verifier", "Kiểm tra sức khỏe dự án nháp cục bộ",
+            "Verifies local Projects/ folders read-only for intact metadata JSON files and flags empty/broken drafts.",
+            "Kiểm tra an toàn thư mục dự án nháp cục bộ để phát hiện sớm tệp metadata bị thiếu hoặc hỏng."
+    ),
+    AUTO_SNAPSHOT_DRAFTS(
+            "auto_snapshot_drafts", Section.DRAFTS, false, false,
+            "Auto-snapshot draft metadata backups", "Tự sao lưu snapshot metadata dự án",
+            "Creates rolling (max 5) metadata ZIP backups on editor close (every 30 min) in private app storage.",
+            "Tự động tạo tối đa 5 bản sao lưu ZIP metadata nháp mỗi 30 phút khi đóng trình dựng."
+    ),
+    PROJECT_STORAGE_BREAKDOWN(
+            "project_storage_breakdown", Section.DRAFTS, true, false,
+            "Project & cache storage breakdown", "Phân tích tỷ trọng bộ nhớ dự án",
+            "Computes ranked project sizes, cache ratio, and remaining free space inside Draft Inspector.",
+            "Thống kê chi tiết tỷ trọng dung lượng từng dự án nháp, bộ nhớ đệm và dung lượng trống."
+    ),
+    PRE_EXPORT_CHECKLIST(
+            "pre_export_checklist", Section.DRAFTS, false, false,
+            "Pre-export readiness checklist summary", "Tóm tắt kiểm tra nhanh trước khi xuất",
+            "Displays storage, thermal, and battery readiness summary upon entering Export screens.",
+            "Hiển thị nhanh tình trạng bộ nhớ, nhiệt độ và pin ngay khi vào màn hình xuất video."
+    ),
+    EXPORT_HISTORY_LOG(
+            "export_history_log", Section.DRAFTS, true, false,
+            "Local export render history log", "Nhật ký lịch sử thời gian xuất video",
+            "Records local export durations and timestamps (zero PII or paths) inside CapCut X0R.",
+            "Lưu lịch sử thời lượng xuất video hoàn toàn cục bộ ngay trong CapCut X0R."
+    ),
+    LOW_BATTERY_EXPORT_WARNING(
+            "low_battery_export_warning", Section.DRAFTS, true, false,
+            "Low-battery export safety warning", "Cảnh báo pin yếu trước khi xuất video",
+            "Warns before starting heavy renders if battery is at or below 20% and not charging.",
+            "Cảnh báo sớm khi pin dưới 20% chưa cắm sạc để tránh sập nguồn giữa chừng lúc xuất."
+    ),
 
     // --- Audio, Playback & Monitoring (5) ---
     HEADPHONE_DISCONNECT_AUTOPAUSE(
@@ -176,7 +266,7 @@ public enum CapCutPatchFeature {
             "Tự động tạm dừng âm thanh xem trước khi chuyển sang ứng dụng khác."
     ),
 
-    // --- Privacy, Network & Anti-Clutter (9) ---
+    // --- Privacy, Network & Anti-Clutter (11) ---
     BLOCK_TELEMETRY_TRACKERS(
             "block_telemetry_trackers", Section.PRIVACY, true, false,
             "Block telemetry & trackers", "Chặn theo dõi & telemetry nâng cao",
@@ -186,8 +276,8 @@ public enum CapCutPatchFeature {
     ALLOW_FUNCTIONAL_HOSTS(
             "allow_functional_hosts", Section.PRIVACY, true, false,
             "Allow functional network hosts", "Bảo vệ kết nối máy chủ CapCut chính thức",
-            "Allowlists official capcutapi.com, ibyteimg.com, and tiktokcdn-us.com domains against Helios HTTP 410 drops.",
-            "Đảm bảo các tên miền máy chủ CapCut chính thức không bị Helios chặn nhầm (lỗi 410)."
+            "Allowlists official CapCut, EffectPlatform, and asset CDN domains against Helios HTTP 410 drops while excluding telemetry subdomains.",
+            "Đảm bảo các tên miền máy chủ CapCut & kho hiệu ứng chính thức không bị Helios chặn nhầm (lỗi 410)."
     ),
     USE_ALTERNATE_API_ENDPOINTS(
             "use_alternate_api_endpoints", Section.PRIVACY, false, true,
@@ -231,10 +321,22 @@ public enum CapCutPatchFeature {
             "Applies per-window FLAG_SECURE to mask unreleased edits in Android Recents and block unauthorized screenshots.",
             "Che mờ khung xem trước dự án chưa phát hành trong màn hình đa nhiệm Android."
     ),
+    STRICT_PRIVACY_CLIPBOARD(
+            "strict_privacy_clipboard", Section.PRIVACY, false, false,
+            "Sensitive clipboard flag & auto-clear", "Ẩn nội dung sao chép nhạy cảm (API 33+)",
+            "Marks sensitive clipboard exports with Android 13+ EXTRA_IS_SENSITIVE so system clipboard previews never leak backup data.",
+            "Gắn cờ EXTRA_IS_SENSITIVE (Android 13+) để khung xem trước bộ nhớ tạm không làm lộ dữ liệu sao lưu."
+    ),
 
-    // --- System, Diagnostics & Coexistence (7) ---
+    // --- System, Diagnostics & Coexistence (8) ---
+    SCOPE_CLONE_DEEPLINKS(
+            "scope_clone_deeplinks", Section.SYSTEM, true, false,
+            "Scope internal deep links to own package", "Khóa liên kết nội bộ trong bản cài song song",
+            "Scopes internal capcut:// intents to this app's package ID so side-by-side clones never spam Android's 'Open with' chooser.",
+            "Định tuyến liên kết nội bộ capcut:// về đúng gói CapCut X0R để bản cài song song không bị bật bảng chọn 'Mở bằng'."
+    ),
     SUPPRESS_FORCED_UPDATE_POPUPS(
-            "suppress_forced_update_popups", Section.SYSTEM, false, false,
+            "suppress_forced_update_popups", Section.SYSTEM, true, false,
             "Suppress forced update popups", "Chặn thông báo bắt ép cập nhật",
             "Prevents server-driven forced upgrade dialogs from interrupting active editing sessions.",
             "Ngăn hộp thoại ép cập nhật phiên bản làm gián đoạn quá trình dựng phim."
@@ -274,6 +376,114 @@ public enum CapCutPatchFeature {
             "Change package name (Side-by-side install)", "Đổi tên gói (Cài song song bản gốc)",
             "Renames package ID, custom permissions, and ContentProvider authorities so CapCut X0R coexists with stock CapCut.",
             "Đổi mã gói và quyền/provider để cài CapCut X0R song song mượt mà cạnh bản gốc."
+    ),
+    MONOCHROME_LUMA_CHECK(
+            "monochrome_luma_check", Section.EDITOR, false, false,
+            "B&W luminance contrast check mode", "Chế độ kiểm tra tương phản đen trắng",
+            "Applies a GPU grayscale layer on Editor/Preview screens for exposure and luminance inspection (never baked into exports).",
+            "Bật lớp xem đen trắng tăng tốc phần cứng trong trình dựng để soi độ tương phản và phơi sáng (không ghi vào file xuất)."
+    ),
+    CUSTOM_UI_FONT_SCALE(
+            "custom_ui_font_scale", Section.EDITOR, false, false,
+            "Custom UI font scale for dense timelines", "Tùy chỉnh cỡ chữ cho timeline dày đặc",
+            "Scales CapCut interface font size cleanly between 85% and 125% without altering system font settings.",
+            "Điều chỉnh tỷ lệ chữ trong giao diện CapCut từ 85% đến 125% cho dễ đọc trên màn hình nhỏ."
+    ),
+    RENDER_SESSION_LEDGER(
+            "render_session_ledger", Section.DRAFTS, true, false,
+            "Offline editing & render session ledger", "Sổ thống kê phiên dựng & xuất ngoại tuyến",
+            "Tracks daily offline editing sessions, cumulative timeline minutes, and completed render timings locally.",
+            "Theo dõi số phiên dựng, tổng phút chỉnh sửa và thời gian xuất video hằng ngày hoàn toàn trên máy."
+    ),
+    PER_APP_PROXY_ROUTER(
+            "per_app_proxy_router", Section.PRIVACY, false, false,
+            "Per-app HTTP & SOCKS5 proxy router", "Bộ định tuyến Proxy HTTP & SOCKS5 riêng",
+            "Routes in-app Java HTTP/SOCKS5 traffic through your custom proxy host/port while bypassing localhost without root.",
+            "Định tuyến lưu lượng mạng HTTP/SOCKS5 trong CapCut qua proxy riêng mà không cần quyền root."
+    ),
+    TIMELINE_PRECISION_SCRUB(
+            "timeline_precision_scrub", Section.EDITOR, false, false,
+            "Timeline precision scrub multiplier", "Tỉ lệ kéo timeline siêu mịn từng khung hình",
+            "Applies a configurable fine-scrubbing horizontal touch scale (0.25x-0.75x) over the Editor timeline for frame-accurate playhead alignment.",
+            "Giảm tốc độ kéo ngang (0.25x-0.75x) trên vùng timeline trong trình dựng để căn đầu phát chính xác từng khung hình."
+    ),
+    COMPACT_MULTITRACK_DENSITY(
+            "compact_multitrack_density", Section.EDITOR, false, false,
+            "Compact multi-track timeline density", "Thu gọn khoảng đệm timeline đa track",
+            "Tightens vertical padding on Editor timeline containers to view more tracks simultaneously and restores original padding cleanly when off.",
+            "Thu gọn khoảng đệm dọc các vùng chứa timeline để xem cùng lúc nhiều lớp video và âm thanh hơn, khôi phục nguyên trạng khi tắt."
+    ),
+    PREVIEW_SPEED_PRESETS(
+            "preview_speed_presets", Section.EDITOR, false, false,
+            "Preview playback speed quick presets (0.25x-4x)", "Chuyển nhanh tốc độ xem trước (0.25x-4x)",
+            "Persists and cycles local preview playback speed presets (0.25x, 0.5x, 1.0x, 1.5x, 2.0x, 4.0x) inside Editor.",
+            "Lưu và chuyển nhanh các mức tốc độ xem trước (0.25x, 0.5x, 1.0x, 1.5x, 2.0x, 4.0x) ngay trong trình dựng."
+    ),
+    PREVIEW_AB_LOOP_REGION(
+            "preview_ab_loop_region", Section.EDITOR, false, false,
+            "Preview A-B loop region controller", "Vùng lặp xem trước A-B theo mốc thời gian",
+            "Manages local In/Out (A-B) timecode loop range markers inside Editor for focused timing and color review.",
+            "Quản lý mốc đầu-cuối (A-B) cục bộ trong trình dựng để lặp lại đoạn ngắn khi căn nhịp và chỉnh màu."
+    ),
+    COLORBLIND_WAVEFORM_PALETTE(
+            "colorblind_waveform_palette", Section.EDITOR, false, false,
+            "Color-blind safe waveform & marker palette", "Bảng màu sóng âm & mốc thân thiện người mù màu",
+            "Applies Okabe-Ito deuteranopia and protanopia-safe highlight tokens across Editor overlays, guides, and audio markers.",
+            "Áp dụng bảng màu Okabe-Ito an toàn cho người mù màu đỏ-lục lên lưới căn chỉnh, mốc timeline và cảnh báo âm thanh."
+    ),
+    HIGH_CONTRAST_TIMELINE_A11Y(
+            "high_contrast_timeline_a11y", Section.EDITOR, false, false,
+            "High-contrast timeline accessibility mode", "Chế độ timeline tương phản cao chuẩn trợ năng",
+            "Boosts Editor playhead hairline, timeline border contrast, and overlay labels to WCAG AAA (>7:1) on bright displays.",
+            "Tăng độ tương phản đường phát, viền timeline và nhãn lớp phủ lên chuẩn WCAG AAA (>7:1) giúp dễ nhìn ngoài trời."
+    ),
+    KEYBOARD_STYLUS_SHORTCUTS(
+            "keyboard_stylus_shortcuts", Section.EDITOR, false, false,
+            "Keyboard & stylus editing shortcuts bridge", "Cầu nối phím tắt bàn phím rời & bút stylus",
+            "Maps hardware keyboard and stylus keys (Space, J, K, L, Left, Right) inside Editor windows while never hijacking text inputs.",
+            "Ánh xạ phím bàn phím rời và bút stylus (Space, J, K, L, Trái, Phải) trong trình dựng mà không cản trở nhập chữ."
+    ),
+    PROJECT_FOLDER_TAGS(
+            "project_folder_tags", Section.DRAFTS, true, false,
+            "Local project folder & tag organizer", "Phân loại thư mục & thẻ dự án cục bộ",
+            "Organizes large draft libraries with local JSON folders and tags inside CapCut X0R (non-destructive, zero cloud mutation).",
+            "Sắp xếp kho dự án nháp lớn bằng nhóm thư mục và thẻ JSON cục bộ trong CapCut X0R (không sửa đám mây)."
+    ),
+    DUPLICATE_CLIP_DETECTOR(
+            "duplicate_clip_detector", Section.DRAFTS, true, false,
+            "Media bin duplicate-clip detector", "Phát hiện clip trùng lặp trong thư mục media",
+            "Scans local draft and media folders read-only by file size + partial SHA-256 hash (symlink-safe) to flag duplicate imports.",
+            "Quét an toàn (chống symlink, chỉ đọc) thư mục media theo dung lượng và mã băm SHA-256 đầu/cuối để phát hiện clip trùng."
+    ),
+    THUMBNAIL_CACHE_BUDGET(
+            "thumbnail_cache_budget", Section.DRAFTS, false, false,
+            "Thumbnail cache budget & memory limiter", "Giới hạn dung lượng cache ảnh thu nhỏ",
+            "Enforces a configurable MB cap on thumbnail caches and evicts oldest thumbnails first on trim-memory while protecting Projects/.",
+            "Áp dụng trần dung lượng cho cache ảnh thu nhỏ và tự xóa tệp cũ nhất khi thiếu RAM, vẫn bảo vệ tuyệt đối Projects/."
+    ),
+    LOW_MEM_RENDER_OOM_SHIELD(
+            "low_mem_render_oom_shield", Section.DRAFTS, true, false,
+            "Low-memory render OOM shield", "Lá chắn chống tràn RAM (OOM) khi xuất video",
+            "Responds to onTrimMemory signals during active exports by flushing non-essential UI bitmap caches before GC stalls.",
+            "Phản ứng với tín hiệu onTrimMemory khi đang xuất video bằng cách giải phóng bộ nhớ đệm giao diện trước khi tràn RAM."
+    ),
+    EXPORT_BITRATE_CALCULATOR(
+            "export_bitrate_calculator", Section.DRAFTS, true, false,
+            "On-device export bitrate & file-size estimator", "Máy tính ước lượng bitrate & dung lượng xuất MP4",
+            "Computes target MP4 bitrate budgets and estimated file size for chosen resolution, FPS, codec, and duration inside Hub.",
+            "Ước tính chính xác bitrate và dung lượng tệp MP4 đầu ra theo độ phân giải, FPS, codec và thời lượng ngay trong Hub."
+    ),
+    AUDIO_PEAK_HEADROOM_METER(
+            "audio_peak_headroom_meter", Section.AUDIO, false, false,
+            "Preview audio peak & headroom warning pill", "Thanh đo đỉnh âm thanh & cảnh báo rè vỡ tiếng",
+            "Monitors active preview audio stream levels in Editor and flags clipping risk locally when levels approach 0 dBFS.",
+            "Giám sát mức đỉnh âm thanh xem trước trong trình dựng và bật cảnh báo cục bộ khi tín hiệu gần ngưỡng rè vỡ 0 dBFS."
+    ),
+    PRE_EXPORT_AUTO_CHECKPOINT(
+            "pre_export_auto_checkpoint", Section.DRAFTS, true, false,
+            "Auto draft metadata checkpoint before export", "Tự tạo điểm khôi phục metadata trước khi xuất",
+            "Captures a fast local draft metadata JSON checkpoint in private app storage immediately before export starts.",
+            "Tự động lưu nhanh bản chụp metadata dự án trong bộ nhớ riêng ngay trước khi bắt đầu xuất video."
     );
 
     public enum Section {

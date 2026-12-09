@@ -1,0 +1,598 @@
+{
+  "schema": "kazexor-mini-chat-regression-report-v2",
+  "generated_at": "2026-12-09T11:11:04Z",
+  "status": "PASS",
+  "mini_chat": {
+    "zalo": {
+      "package": "com.zing.zalo",
+      "all_passed": true,
+      "checks": {
+        "has_max_obscuring_opacity_api31": true,
+        "has_stacked_opacity_cap": true,
+        "has_non_touch_modal_enforcement": true,
+        "has_dim_behind_strip_on_hidden_or_passthrough": true,
+        "has_bitmask_delta_hide_show_restore": true,
+        "has_transparent_empty_proxy_collapse": true,
+        "has_set_visibility_sync": true,
+        "has_safe_window_add_update_remove": true,
+        "has_d8_param_reuse_guard": true
+      },
+      "regression_test": "extensions/zalo/src/test/java/app/zaxor/extension/zalo/chat/ChatHeadActionTest.java"
+    },
+    "messenger": {
+      "package": "com.facebook.orca",
+      "all_passed": true,
+      "checks": {
+        "has_max_obscuring_opacity_api31": true,
+        "has_stacked_opacity_cap": true,
+        "has_non_touch_modal_enforcement": true,
+        "has_dim_behind_strip_on_hidden_or_passthrough": true,
+        "has_bitmask_delta_hide_show_restore": true,
+        "has_transparent_empty_proxy_collapse": true,
+        "has_set_visibility_sync": true,
+        "has_safe_window_add_update_remove": true,
+        "has_bubble_ime_inset_fix": true
+      },
+      "regression_test": "extensions/messenger/src/test/java/app/zaxor/extension/messenger/MessengerExtensionTest.java"
+    }
+  },
+  "portfolio_overlay_audit": {
+    "modules_audited": 50,
+    "risky_findings_total": 0,
+    "modules": [
+      {
+        "module": "alightmotion",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/alightmotion/src/main/java/app/zaxor/extension/alightmotion/AlightMotionWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "brave",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/brave/src/main/java/app/zaxor/extension/brave/BraveWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "camscanner",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/camscanner/src/main/java/app/zaxor/extension/camscanner/CamScannerCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "candycrushsaga",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/candycrushsaga/src/main/java/app/zaxor/extension/candycrushsaga/CandyCrushCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "capcut",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/capcut/src/main/java/app/zaxor/extension/capcut/CapCutWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "chess",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/chess/src/main/java/app/zaxor/extension/chess/x0r/NightDimmer.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "cloudflare1111",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/cloudflare1111/src/main/java/app/zaxor/extension/cloudflare1111/Cloudflare1111Core.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "deezer",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/deezer/src/main/java/app/zaxor/extension/deezer/DeezerWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "discord",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/discord/src/main/java/app/zaxor/extension/discord/DiscordWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "duolingo",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/duolingo/src/main/java/app/zaxor/extension/duolingo/DuolingoCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "facebook",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/facebook/src/main/java/app/zaxor/extension/facebook/FacebookWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "facebooklite",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/facebooklite/src/main/java/app/zaxor/extension/facebooklite/FacebookLiteCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "gboard",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/gboard/src/main/java/app/zaxor/extension/gboard/GboardWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "gmail",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/gmail/src/main/java/app/zaxor/extension/gmail/GmailWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "inshot",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/inshot/src/main/java/app/zaxor/extension/inshot/InShotWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "instagram",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/instagram/src/main/java/app/zaxor/extension/instagram/InstagramAppearanceAndSystemHelpers.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "kinemaster",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/kinemaster/src/main/java/app/zaxor/extension/kinemaster/KineMasterWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "lightroom",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/lightroom/src/main/java/app/zaxor/extension/lightroom/LightroomWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "line",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/line/src/main/java/app/zaxor/extension/line/LineCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "locket",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "maps",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/maps/src/main/java/app/zaxor/extension/maps/MapsScreenComfort.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "maps-car",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "messenger",
+        "system_overlay_files": [
+          "extensions/messenger/src/main/java/app/zaxor/extension/messenger/MessengerVoiceAndStoryHelpers.java"
+        ],
+        "fullscreen_dimmer_or_hud_files": [],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "netflix",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "netflixtv",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/netflixtv/src/main/java/app/zaxor/extension/netflixtv/NetflixTvCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "photos",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/photos/src/main/java/app/zaxor/extension/photos/PhotosWaveVController.java",
+            "non_blocking_verified": true
+          },
+          {
+            "file": "extensions/photos/src/main/java/app/zaxor/extension/photos/PhotosWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "picsart",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/picsart/src/main/java/app/zaxor/extension/picsart/PicsArtCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "pinterest",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/pinterest/src/main/java/app/zaxor/extension/pinterest/PinterestWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "reddit",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/reddit/src/main/java/app/zaxor/extension/reddit/RedditWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "remini",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/remini/src/main/java/app/zaxor/extension/remini/ReminiWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "snapchat",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/snapchat/src/main/java/app/zaxor/extension/snapchat/SnapchatWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "soundcloud",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "spotify",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "subwaysurfers",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/subwaysurfers/src/main/java/app/zaxor/extension/subwaysurfers/SubwaySurfersCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "telegram",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/telegram/src/main/java/app/zaxor/extension/telegram/TelegramCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "threads",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/threads/src/main/java/app/zaxor/extension/threads/system/ThreadsWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "tiktok",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/tiktok/src/main/java/app/zaxor/extension/tiktok/TikTokCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "tiktoklite",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/tiktoklite/src/main/java/app/zaxor/extension/tiktoklite/TikTokLiteWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "tinder",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/tinder/src/main/java/app/zaxor/extension/tinder/TinderWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "truecaller",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/truecaller/src/main/java/app/zaxor/extension/truecaller/TruecallerCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "twitch",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/twitch/src/main/java/app/zaxor/extension/twitch/TwitchCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "twitter",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/twitter/src/main/java/app/zaxor/extension/twitter/TwitterCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "vsco",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/vsco/src/main/java/app/zaxor/extension/vsco/VscoWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "whatsapp",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/whatsapp/src/main/java/app/zaxor/extension/whatsapp/WhatsAppWindowController.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "youtubekids",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [
+          {
+            "file": "extensions/youtubekids/src/main/java/app/zaxor/extension/youtubekids/YouTubeKidsCore.java",
+            "non_blocking_verified": true
+          }
+        ],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "youtubetv",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "youtubetvunplugged",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "youtubeunplugged",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "youtubevr",
+        "system_overlay_files": [],
+        "fullscreen_dimmer_or_hud_files": [],
+        "risky_findings": [],
+        "status": "PASS"
+      },
+      {
+        "module": "zalo",
+        "system_overlay_files": [
+          "extensions/zalo/src/main/java/app/zaxor/extension/zalo/chat/ChatHeadAction.java"
+        ],
+        "fullscreen_dimmer_or_hud_files": [],
+        "risky_findings": [],
+        "status": "PASS"
+      }
+    ]
+  }
+}

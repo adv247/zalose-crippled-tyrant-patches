@@ -1,5 +1,5 @@
 // patches/src/main/kotlin/app/zaxor/patches/capcut/privacy/CapCutPrivacyAndNetworkPatches.kt
-// Kotlin / Morphe Patcher 2.7 (JVM 11, Android API 26) / 9 Privacy, Network & Anti-Clutter Patches (6 Eligible Upstream + 3 Original)
+// Kotlin / Morphe Patcher 2.7 (JVM 11, Android API 26) / 10 Privacy, Network & Anti-Clutter Patches (6 Eligible Upstream + 4 Original)
 
 package app.zaxor.patches.capcut.privacy
 
@@ -28,6 +28,7 @@ import app.zaxor.patches.capcut.shared.capcutInvokeArgs
 import app.zaxor.patches.capcut.shared.capcutLocalRegisterCount
 import app.zaxor.patches.capcut.shared.capcutMethodRef
 import app.zaxor.patches.capcut.shared.capcutStringRef
+import app.zaxor.patches.capcut.shared.ensureCapCutClipboardWrapped
 import app.zaxor.patches.capcut.shared.hookCapCutEarlyReturnFalse
 import app.zaxor.patches.capcut.shared.hookCapCutEarlyReturnVoid
 import app.zaxor.patches.capcut.shared.isPatchableBytecode
@@ -256,27 +257,33 @@ val capcutAllowFunctionalHostsPatch = patch(
         val vdm = classDefByOrNull("Lcom/bytedance/helios/network/pipeline/ValidDomainManager;")
             ?: throw PatchException("CapCut: ValidDomainManager not found in DEX.")
         val mut = mutableClassDefBy(vdm.type)
-        val checkMethod = mut.methods.firstOrNull { m ->
+        // Hook ONLY exact ValidDomainManager allowlist-check overloads: a(String, Set)Z and cached d(String, Map, Set)Z
+        val checkMethods = mut.methods.filter { m ->
+            val params = m.parameterTypes.map(CharSequence::toString)
             m.returnType == "Z" &&
                 m.isPatchableBytecode() &&
                 m.capcutLocalRegisterCount() >= 1 &&
-                m.parameterTypes.map(CharSequence::toString).firstOrNull() == "Ljava/lang/String;" &&
-                m.parameterTypes.size >= 2
-        } ?: throw PatchException("CapCut: Could not locate ValidDomainManager domain-check (String, ...)Z method.")
-
-        val hostReg = if (AccessFlags.STATIC.isSet(checkMethod.accessFlags)) "p0" else "p1"
-        val orig = checkMethod.getInstruction(0)
-        checkMethod.addInstructionsWithLabels(
-            0,
-            """
-                invoke-static/range { $hostReg .. $hostReg }, $HOOKS_CLASS->shouldAllowFunctionalHost(Ljava/lang/String;)Z
-                move-result v0
-                if-eqz v0, :capcut_helios_continue
-                const/4 v0, 0x1
-                return v0
-            """.trimIndent(),
-            ExternalLabel("capcut_helios_continue", orig),
-        )
+                (params == listOf("Ljava/lang/String;", "Ljava/util/Set;") ||
+                    params == listOf("Ljava/lang/String;", "Ljava/util/Map;", "Ljava/util/Set;"))
+        }
+        if (checkMethods.isEmpty()) {
+            throw PatchException("CapCut: Could not locate ValidDomainManager (String, Set)Z or (String, Map, Set)Z methods.")
+        }
+        for (checkMethod in checkMethods) {
+            val hostReg = if (AccessFlags.STATIC.isSet(checkMethod.accessFlags)) "p0" else "p1"
+            val orig = checkMethod.getInstruction(0)
+            checkMethod.addInstructionsWithLabels(
+                0,
+                """
+                    invoke-static/range { $hostReg .. $hostReg }, $HOOKS_CLASS->shouldAllowFunctionalHost(Ljava/lang/String;)Z
+                    move-result v0
+                    if-eqz v0, :capcut_helios_continue
+                    const/4 v0, 0x1
+                    return v0
+                """.trimIndent(),
+                ExternalLabel("capcut_helios_continue", orig),
+            )
+        }
     }
 }
 
@@ -508,15 +515,12 @@ val capcutSanitizeSharedLinksPatch = patch(
                 m.isPatchableBytecode() && m.implementation?.instructions?.any { insn ->
                     if (insn.opcode != Opcode.INVOKE_VIRTUAL && insn.opcode != Opcode.INVOKE_VIRTUAL_RANGE) return@any false
                     val r = insn.capcutMethodRef() ?: return@any false
-                    (r.definingClass == "Landroid/content/Intent;" && r.name == "putExtra" &&
+                    r.definingClass == "Landroid/content/Intent;" && r.name == "putExtra" &&
                         r.returnType == "Landroid/content/Intent;" &&
                         r.parameterTypes.map(CharSequence::toString).let {
                             it == listOf("Ljava/lang/String;", "Ljava/lang/String;") ||
                                 it == listOf("Ljava/lang/String;", "Ljava/lang/CharSequence;")
-                        }) ||
-                        (r.definingClass == "Landroid/content/ClipboardManager;" && r.name == "setPrimaryClip" &&
-                            r.parameterTypes.map(CharSequence::toString) == listOf("Landroid/content/ClipData;") &&
-                            r.returnType == "V")
+                        }
                 } == true
             }
             if (hit) targets += cls.type
@@ -541,9 +545,6 @@ val capcutSanitizeSharedLinksPatch = patch(
                         r.definingClass == "Landroid/content/Intent;" && r.name == "putExtra" &&
                             params == listOf("Ljava/lang/String;", "Ljava/lang/CharSequence;") ->
                             "$inv $args, $PRIVACY_BRIDGE_CLASS->putExtraCharSequence(Landroid/content/Intent;Ljava/lang/String;Ljava/lang/CharSequence;)Landroid/content/Intent;"
-                        r.definingClass == "Landroid/content/ClipboardManager;" && r.name == "setPrimaryClip" &&
-                            params == listOf("Landroid/content/ClipData;") ->
-                            "$inv $args, $PRIVACY_BRIDGE_CLASS->setPrimaryClip(Landroid/content/ClipboardManager;Landroid/content/ClipData;)V"
                         else -> null
                     }
                     if (call != null) {
@@ -553,6 +554,7 @@ val capcutSanitizeSharedLinksPatch = patch(
                 }
             }
         }
+        replaced += ensureCapCutClipboardWrapped()
         if (replaced == 0) {
             throw PatchException("CapCut: Could not locate Intent.putExtra or ClipboardManager.setPrimaryClip call sites.")
         }
@@ -586,4 +588,20 @@ val capcutPrivacyRecentsShieldPatch = patch(
     dependsOn(capcutSettingsMenuPatch)
     extendWith(EXTENSION_FILE)
     execute { markCapCutFeatureApplied(CapCutFeatureId.PRIVACY_RECENTS_SHIELD) }
+}
+
+@Suppress("unused")
+val capcutStrictPrivacyClipboardPatch = patch(
+    name = "Sensitive clipboard flag & auto-clear",
+    description = "Marks sensitive clipboard exports with Android 13+ EXTRA_IS_SENSITIVE and schedules identity-checked 60-second clipboard auto-clear so system overlays never expose settings backups or private links.",
+    default = false,
+) {
+    compatibleWith(COMPATIBILITY_CAPCUT)
+    category(CATEGORY_PRIVACY)
+    dependsOn(capcutSettingsMenuPatch)
+    extendWith(EXTENSION_FILE)
+    execute {
+        markCapCutFeatureApplied(CapCutFeatureId.STRICT_PRIVACY_CLIPBOARD)
+        ensureCapCutClipboardWrapped()
+    }
 }

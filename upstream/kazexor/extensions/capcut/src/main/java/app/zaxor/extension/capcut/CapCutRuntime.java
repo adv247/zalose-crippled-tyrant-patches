@@ -5,11 +5,14 @@ package app.zaxor.extension.capcut;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.ComponentCallbacks2;
 import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
+import android.content.res.Configuration;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 
 import java.lang.ref.WeakReference;
@@ -34,9 +37,25 @@ public final class CapCutRuntime {
     public static void onApplicationCreate(Application app) {
         if (app == null || !INITIALIZED.compareAndSet(false, true)) return;
         CapCutSettings.init(app);
+        CapCutSignature.init(app);
         CapCutLogger.init(app);
+        CapCutProxyRouter.applyIfConfigured();
         CapCutAudioController.registerNoisyReceiver(app);
         CapCutDraftManager.ensureNoMediaGuards(app);
+        app.registerComponentCallbacks(new ComponentCallbacks2() {
+            @Override
+            public void onTrimMemory(int level) {
+                CapCutWaveVEngine.onApplicationTrimMemory(app, level);
+            }
+
+            @Override
+            public void onConfigurationChanged(Configuration newConfig) { }
+
+            @Override
+            public void onLowMemory() {
+                CapCutWaveVEngine.onApplicationTrimMemory(app, ComponentCallbacks2.TRIM_MEMORY_COMPLETE);
+            }
+        });
 
         AuroraSupportCenterDialog.registerDiagnosticsProvider("CapCut X0R",
                 new AuroraSupportCenterDialog.SupportDiagnosticsProvider() {
@@ -81,7 +100,9 @@ public final class CapCutRuntime {
             }
 
             @Override
-            public void onActivityPaused(Activity activity) { }
+            public void onActivityPaused(Activity activity) {
+                CapCutWaveVEngine.onActivityPaused(activity);
+            }
 
             @Override
             public void onActivityStopped(Activity activity) {
@@ -89,6 +110,8 @@ public final class CapCutRuntime {
                 boolean changingConfigs = activity != null && activity.isChangingConfigurations();
                 if (startedActivities == 0 && !changingConfigs) {
                     CapCutAudioController.onAppBackgrounded(app);
+                    CapCutDraftManager.maybeAutoTrimCacheInBackground(app);
+                    CapCutWaveVEngine.maybeEnforceThumbnailBudgetOnBg(app);
                     CapCutAppLock.lockNow();
                 }
             }
@@ -147,19 +170,26 @@ public final class CapCutRuntime {
     }
 
     private static void publishLauncherShortcut(Application app) {
-        try {
-            ShortcutManager sm = app.getSystemService(ShortcutManager.class);
-            if (sm == null) return;
-            Intent intent = new Intent(app, CapCutSettingsActivity.class);
-            intent.setAction(Intent.ACTION_VIEW);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ShortcutInfo info = new ShortcutInfo.Builder(app, SHORTCUT_ID)
-                    .setShortLabel("CapCut X0R")
-                    .setLongLabel("CapCut X0R Settings")
-                    .setIcon(Icon.createWithResource(app, android.R.drawable.ic_menu_preferences))
-                    .setIntent(intent)
-                    .build();
-            sm.setDynamicShortcuts(Collections.singletonList(info));
-        } catch (Throwable ignored) { }
+        if (Build.VERSION.SDK_INT < 25) return;
+        Api25Shortcuts.publish(app);
+    }
+
+    private static final class Api25Shortcuts {
+        static void publish(Application app) {
+            try {
+                ShortcutManager sm = app.getSystemService(ShortcutManager.class);
+                if (sm == null) return;
+                Intent intent = new Intent(app, CapCutSettingsActivity.class);
+                intent.setAction(Intent.ACTION_VIEW);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ShortcutInfo info = new ShortcutInfo.Builder(app, SHORTCUT_ID)
+                        .setShortLabel("CapCut X0R")
+                        .setLongLabel("CapCut X0R Settings")
+                        .setIcon(Icon.createWithResource(app, android.R.drawable.ic_menu_preferences))
+                        .setIntent(intent)
+                        .build();
+                sm.setDynamicShortcuts(Collections.singletonList(info));
+            } catch (Throwable ignored) { }
+        }
     }
 }

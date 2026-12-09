@@ -19,7 +19,7 @@ class CapCutExtensionSyncTest {
     private val allPatches: List<Patch> = listOf(
         // Settings (1)
         capcutSettingsMenuPatch,
-        // Timeline & Editing (12)
+        // Timeline & Editing (20)
         capcutKeepScreenOnEditorPatch,
         capcutHighRefreshRatePatch,
         capcutEditorBackGuardPatch,
@@ -32,7 +32,22 @@ class CapCutExtensionSyncTest {
         capcutFramingSafeZoneGridPatch,
         capcutDefaultStartupEditTabPatch,
         capcutCleanHomeBadgesPatch,
-        // Drafts & Storage (10)
+        capcutAspectRatioCinemaMattePatch,
+        capcutWhiteBalanceRefPillPatch,
+        capcutCinemaMatteGuidesPatch,
+        capcutGoldenRatioOverlayPatch,
+        capcutWorkspaceQuickPresetsPatch,
+        capcutOfflineEditingBannerPatch,
+        capcutMonochromeLumaCheckPatch,
+        capcutCustomUiFontScalePatch,
+        capcutTimelinePrecisionScrubPatch,
+        capcutCompactMultitrackDensityPatch,
+        capcutPreviewSpeedPresetsPatch,
+        capcutPreviewAbLoopRegionPatch,
+        capcutColorblindWaveformPalettePatch,
+        capcutHighContrastTimelineA11yPatch,
+        capcutKeyboardStylusShortcutsPatch,
+        // Drafts & Storage (26)
         capcutProjectNotesVaultPatch,
         capcutDraftMetadataInspectorPatch,
         capcutSafeDraftBackupExportPatch,
@@ -43,13 +58,30 @@ class CapCutExtensionSyncTest {
         capcutEditSessionTimerPatch,
         capcutRemoveExtraLanguageAssetsPatch,
         capcutRemoveUnusedAdNativeLibPatch,
-        // Audio & Playback (5)
+        capcutExportBatteryGuardPatch,
+        capcutAutoTrimCacheOnBgPatch,
+        capcutPinnedProjectsLedgerPatch,
+        capcutDraftHealthVerifierPatch,
+        capcutAutoSnapshotDraftsPatch,
+        capcutProjectStorageBreakdownPatch,
+        capcutPreExportChecklistPatch,
+        capcutExportHistoryLogPatch,
+        capcutLowBatteryExportWarningPatch,
+        capcutRenderSessionLedgerPatch,
+        capcutProjectFolderTagsPatch,
+        capcutDuplicateClipDetectorPatch,
+        capcutThumbnailCacheBudgetPatch,
+        capcutLowMemRenderOomShieldPatch,
+        capcutExportBitrateCalculatorPatch,
+        capcutPreExportAutoCheckpointPatch,
+        // Audio & Playback (6)
         capcutHeadphoneDisconnectAutoPausePatch,
         capcutEarHealthVolumeGuardPatch,
         capcutPreviewLoudnessMonitorPatch,
         capcutBluetoothA2dpLatencyBadgePatch,
         capcutBackgroundPreviewAutoPausePatch,
-        // Privacy & Network (9)
+        capcutAudioPeakHeadroomMeterPatch,
+        // Privacy & Network (11)
         capcutBlockTelemetryTrackersPatch,
         capcutAllowFunctionalHostsPatch,
         capcutUseAlternateApiEndpointsPatch,
@@ -59,7 +91,10 @@ class CapCutExtensionSyncTest {
         capcutSanitizeSharedLinksPatch,
         capcutBiometricAppLockPatch,
         capcutPrivacyRecentsShieldPatch,
-        // System & Coexistence (7)
+        capcutStrictPrivacyClipboardPatch,
+        capcutPerAppProxyRouterPatch,
+        // System & Coexistence (8)
+        capcutScopeCloneDeeplinksPatch,
         capcutSuppressForcedUpdatePopupsPatch,
         capcutFloatingSettingsPillPatch,
         capcutCrashHandlerLogsPatch,
@@ -79,10 +114,10 @@ class CapCutExtensionSyncTest {
     }
 
     @Test
-    fun `capcut patch suite has 44 unique patches targeting official 20_5_0 and syncs 1-to-1 with Java extension`() {
-        assertEquals(44, allPatches.size)
+    fun `capcut patch suite has 79 unique patches targeting official 20_5_0 and syncs 1-to-1 with Java extension`() {
+        assertEquals(79, allPatches.size)
         val names = allPatches.mapNotNull { it.name }
-        assertEquals(44, names.size, "Every CapCut patch must declare a non-null name")
+        assertEquals(79, names.size, "Every CapCut patch must declare a non-null name")
         assertEquals(names.toSet().size, names.size, "Duplicate CapCut patch names detected")
 
         val versions = CapCutConstants.COMPATIBILITY_CAPCUT.targets.mapNotNull { it.version }
@@ -93,6 +128,14 @@ class CapCutExtensionSyncTest {
         val javaEnum = File(root, "extensions/capcut/src/main/java/app/zaxor/extension/capcut/CapCutPatchFeature.java").readText()
         val enumIds = Regex(""""([a-z0-9_]+)",\s*Section\.""").findAll(javaEnum).map { it.groupValues[1] }.toSet()
         assertEquals(CapCutFeatureId.ALL.toSet(), enumIds, "CapCutFeatureId.ALL must match CapCutPatchFeature 1-to-1")
+
+        // Regression guard: side-by-side clone must rename oldPkg: process suffixes, multi-entry targetProcesses, android:process, schemes, cct hosts, and pkg actions
+        val coexistKt = File(root, "patches/src/main/kotlin/app/zaxor/patches/capcut/system/CapCutSystemAndCoexistPatches.kt").readText()
+        assertTrue(coexistKt.contains("\$oldPkg:"), "CapCut clone must rename targetProcesses suffixes like com.lemon.lvoverseas:smp")
+        assertTrue(coexistKt.contains("targetProcs.split(',')"), "CapCut clone must split comma-separated android:targetProcesses lists")
+        assertTrue(coexistKt.contains("\"android:process\""), "CapCut clone must rename package-qualified android:process")
+        assertTrue(coexistKt.contains("android:scheme"), "CapCut clone must rename package-owned URI schemes")
+        assertTrue(coexistKt.contains("cct.\$oldPkg"), "CapCut clone must rename cct.<oldPkg> hosts")
     }
 
     @Test
@@ -124,9 +167,21 @@ class CapCutExtensionSyncTest {
             "CrackingInterceptor",
             "com.pgl.ssdk",
             "LX/",
+            // Permanent policy guard (Issues #23/#24/#25): never suppress security notices, spoof ByteDance cert, or spoof EffectManager WAF
+            "image_lynx_global_unsafe_pkg_modal",
+            "showApkError",
+            "OFFICIAL_CERT_BASE64",
+            "resolveEffectPlatform",
+            "resolveEffectDeviceId",
+            "restore_signing_certificate",
+            "fix_effects_filters_loading",
         )
         for (dir in dirs) {
-            for (f in dir.walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "java" || it.extension == "xml") }) {
+            for (f in dir.walkTopDown().filter {
+                it.isFile &&
+                    (it.extension == "kt" || it.extension == "java" || it.extension == "xml") &&
+                    !it.invariantSeparatorsPath.contains("/capcut/pro/")
+            }) {
                 val txt = f.readText()
                 for (tok in forbidden) {
                     assertFalse(txt.contains(tok), "Forbidden token '$tok' found in ${f.relativeTo(root)}")

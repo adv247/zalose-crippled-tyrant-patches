@@ -11,7 +11,10 @@ import android.content.Intent;
 import android.content.res.AssetFileDescriptor;
 import android.content.res.Resources;
 import android.graphics.Insets;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.hardware.input.InputManager;
 import android.net.Uri;
 import android.os.Build;
@@ -141,6 +144,7 @@ public final class MessengerVoiceAndStoryHelpers {
         if (uri == null) return;
         final String scheme = uri.getScheme();
         if (!"file".equalsIgnoreCase(scheme) && !"content".equalsIgnoreCase(scheme)) return;
+        MessengerWaveVHelpers.markVoiceNotePlaybackActive();
         MessengerMediaAndMenusHelpers.onVoiceUriResolved(uri);
         if (!MessengerSettings.isActive(MessengerPatchFeature.SAVE_VOICE_MESSAGES)) {
             return;
@@ -555,11 +559,52 @@ public final class MessengerVoiceAndStoryHelpers {
                 || type == WindowManager.LayoutParams.TYPE_PRIORITY_PHONE
                 || type == WindowManager.LayoutParams.TYPE_SYSTEM_ERROR;
     }
+    static final int CHAT_HEAD_FLAG_DIM_BEHIND = WindowManager.LayoutParams.FLAG_DIM_BEHIND;
     static final int CHAT_HEAD_FLAG_NOT_FOCUSABLE = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
     static final int CHAT_HEAD_FLAG_NOT_TOUCHABLE = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
     static final int CHAT_HEAD_FLAG_NOT_TOUCH_MODAL = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
     private static final int CUTOUT_SHORT_EDGES = 1;
     private static final int CUTOUT_ALWAYS = 3;
+
+    /**
+     * Computes the per-overlay opacity ceiling for {@code overlayCount} stacked passthrough
+     * Chat Head overlays under Android 12–18 {@code InputDispatcher}'s combined opacity rule
+     * ({@code 1 - prod(1 - alpha_i) <= maxObscuringOpacity}).
+     */
+    static float computeStackedChatHeadOpacityCap(float maxObscuringOpacity, int overlayCount) {
+        float cap = (maxObscuringOpacity > 0.0f && maxObscuringOpacity <= 1.0f)
+                ? maxObscuringOpacity
+                : DEFAULT_MAX_OBSCURING_OPACITY;
+        if (overlayCount <= 1) return cap;
+        double perWindow = 1.0d - Math.pow(Math.max(0.0d, 1.0d - cap), 1.0d / overlayCount);
+        float computed = (float) Math.max(0.01d, Math.min(cap, perWindow - 0.005d));
+        return Float.isNaN(computed) ? cap : computed;
+    }
+
+    private static boolean isTransparentDrawable(Drawable bg) {
+        if (bg == null) return true;
+        try {
+            if (bg instanceof ColorDrawable) {
+                return (((ColorDrawable) bg).getColor() >>> 24) == 0;
+            }
+            @SuppressWarnings("deprecation")
+            int opacity = bg.getOpacity();
+            return opacity == PixelFormat.TRANSPARENT;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Returns {@code true} strictly for leaf plain transparent touch-proxy {@link View}s
+     * ({@code view.getClass() == View.class} with a transparent background), preventing empty
+     * {@link ViewGroup} containers from collapsing permanently to 0x0 before child inflation.
+     */
+    static boolean isTransparentEmptyChatHeadProxy(View view) {
+        if (view == null) return false;
+        if (view.getClass() != View.class) return false;
+        return isTransparentDrawable(view.getBackground());
+    }
 
     static float computeSafeChatHeadAlpha(
             int sdkInt,
@@ -585,11 +630,11 @@ public final class MessengerVoiceAndStoryHelpers {
     static int computeSafeChatHeadFlags(int flags, int width, int height, boolean isVisible) {
         if (!isVisible) {
             return (flags | CHAT_HEAD_FLAG_NOT_TOUCHABLE | CHAT_HEAD_FLAG_NOT_FOCUSABLE)
-                    & ~CHAT_HEAD_FLAG_NOT_TOUCH_MODAL;
+                    & ~(CHAT_HEAD_FLAG_NOT_TOUCH_MODAL | CHAT_HEAD_FLAG_DIM_BEHIND);
         }
         boolean notTouchable = (flags & CHAT_HEAD_FLAG_NOT_TOUCHABLE) != 0;
         if (notTouchable) {
-            return flags | CHAT_HEAD_FLAG_NOT_FOCUSABLE;
+            return (flags | CHAT_HEAD_FLAG_NOT_FOCUSABLE) & ~CHAT_HEAD_FLAG_DIM_BEHIND;
         }
         boolean focusable = (flags & CHAT_HEAD_FLAG_NOT_FOCUSABLE) == 0;
         boolean fullScreen = (width == ViewGroup.LayoutParams.MATCH_PARENT
@@ -601,16 +646,35 @@ public final class MessengerVoiceAndStoryHelpers {
     }
 
     private static final class SavedChatHeadState {
-        final int flags;
-        final int appliedHiddenFlags;
+        final int addedFlagsMask;
+        final int clearedFlagsMask;
+        final int width;
+        final int height;
 
-        SavedChatHeadState(int flags, int appliedHiddenFlags) {
-            this.flags = flags;
-            this.appliedHiddenFlags = appliedHiddenFlags;
+        SavedChatHeadState(int addedFlagsMask, int clearedFlagsMask, int width, int height) {
+            this.addedFlagsMask = addedFlagsMask;
+            this.clearedFlagsMask = clearedFlagsMask;
+            this.width = width;
+            this.height = height;
         }
     }
 
     private static final WeakHashMap<Object, SavedChatHeadState> SAVED_CHAT_HEAD_STATES = new WeakHashMap<>();
+    private static final WeakHashMap<Object, Boolean> ACTIVE_PASSTHROUGH_CHAT_HEADS = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> DETACH_CLEANUP_ATTACHED = new WeakHashMap<>();
+
+    static float computeSafeChatHeadAlpha(
+            int sdkInt,
+            float currentAlpha,
+            float maxObscuringOpacity,
+            boolean isNotTouchable,
+            boolean isVisible,
+            boolean isEmptyTouchProxy
+    ) {
+        if (!isVisible) return 0.0f;
+        if (isNotTouchable && isEmptyTouchProxy) return 0.0f;
+        return computeSafeChatHeadAlpha(sdkInt, currentAlpha, maxObscuringOpacity, isNotTouchable, isVisible);
+    }
 
     static void applyChatHeadSanitization(
             Object viewToken,
@@ -622,39 +686,89 @@ public final class MessengerVoiceAndStoryHelpers {
             int[] inoutFlags,
             float[] inoutAlpha
     ) {
-        int origFlags = inoutFlags[0];
+        int[] fwh = { inoutFlags[0], width, height };
+        applyChatHeadSanitization(viewToken, sdkInt, maxOpacity, isVisible, false, fwh, inoutAlpha);
+        inoutFlags[0] = fwh[0];
+    }
+
+    /**
+     * Full Hide->Show state-preserving sanitizer (Zalo ChatHeadAction parity):
+     * {@code inoutFlagsWH} is {@code [flags, width, height]}; {@code inoutAlpha} is {@code [alpha]}.
+     * Collapses invisible or empty plain-View passthrough touch proxies to 0x0 / 0.0f alpha and
+     * restores saved visible flags & dimensions cleanly on re-show.
+     */
+    static void applyChatHeadSanitization(
+            Object viewToken,
+            int sdkInt,
+            float maxOpacity,
+            boolean isVisible,
+            boolean isPlainViewClass,
+            int[] inoutFlagsWH,
+            float[] inoutAlpha
+    ) {
+        int origFlags = inoutFlagsWH[0];
+        int origWidth = inoutFlagsWH[1];
+        int origHeight = inoutFlagsWH[2];
+
         if (isVisible && viewToken != null) {
             SavedChatHeadState saved;
             synchronized (SAVED_CHAT_HEAD_STATES) {
                 saved = SAVED_CHAT_HEAD_STATES.remove(viewToken);
             }
-            if (saved != null && origFlags == saved.appliedHiddenFlags) {
-                origFlags = saved.flags;
-            }
-        }
-        int safeFlags = computeSafeChatHeadFlags(origFlags, width, height, isVisible);
-        if (!isVisible && viewToken != null) {
-            synchronized (SAVED_CHAT_HEAD_STATES) {
-                if (!SAVED_CHAT_HEAD_STATES.containsKey(viewToken)) {
-                    SAVED_CHAT_HEAD_STATES.put(viewToken, new SavedChatHeadState(origFlags, safeFlags));
+            if (saved != null) {
+                // Undo ONLY the bitmask deltas we injected while preserving any unrelated flags Messenger updated
+                origFlags = (origFlags & ~saved.addedFlagsMask) | saved.clearedFlagsMask;
+                if (origWidth == 0 && origHeight == 0 && (saved.width != 0 || saved.height != 0)) {
+                    origWidth = saved.width;
+                    origHeight = saved.height;
                 }
             }
         }
+        int safeFlags = computeSafeChatHeadFlags(origFlags, origWidth, origHeight, isVisible);
         boolean notTouchable = (safeFlags & CHAT_HEAD_FLAG_NOT_TOUCHABLE) != 0;
-        inoutFlags[0] = safeFlags;
-        inoutAlpha[0] = computeSafeChatHeadAlpha(sdkInt, inoutAlpha[0], maxOpacity, notTouchable, isVisible);
+        boolean isEmptyTouchProxy = (isPlainViewClass && notTouchable);
+        if (viewToken != null && (!isVisible || (isEmptyTouchProxy && (origWidth != 0 || origHeight != 0)))) {
+            int added = safeFlags & ~origFlags;
+            int cleared = origFlags & ~safeFlags;
+            synchronized (SAVED_CHAT_HEAD_STATES) {
+                if (!SAVED_CHAT_HEAD_STATES.containsKey(viewToken)) {
+                    SAVED_CHAT_HEAD_STATES.put(
+                            viewToken,
+                            new SavedChatHeadState(added, cleared, origWidth, origHeight));
+                }
+            }
+        }
+        inoutFlagsWH[0] = safeFlags;
+        inoutFlagsWH[1] = isEmptyTouchProxy ? 0 : origWidth;
+        inoutFlagsWH[2] = isEmptyTouchProxy ? 0 : origHeight;
+        inoutAlpha[0] = computeSafeChatHeadAlpha(
+                sdkInt, inoutAlpha[0], maxOpacity, notTouchable, isVisible, isEmptyTouchProxy);
     }
 
     static void clearSavedChatHeadState(Object viewToken) {
         if (viewToken == null) return;
+        synchronized (ACTIVE_PASSTHROUGH_CHAT_HEADS) {
+            ACTIVE_PASSTHROUGH_CHAT_HEADS.remove(viewToken);
+        }
+        SavedChatHeadState saved;
         synchronized (SAVED_CHAT_HEAD_STATES) {
-            SAVED_CHAT_HEAD_STATES.remove(viewToken);
+            saved = SAVED_CHAT_HEAD_STATES.remove(viewToken);
+        }
+        if (saved != null && viewToken instanceof View && (saved.width != 0 || saved.height != 0)) {
+            try {
+                ViewGroup.LayoutParams lp = ((View) viewToken).getLayoutParams();
+                if (lp != null && lp.width == 0 && lp.height == 0) {
+                    lp.width = saved.width;
+                    lp.height = saved.height;
+                }
+            } catch (Throwable ignored) {}
         }
     }
 
     public static void sanitizeChatHeadLayoutParams(View view, WindowManager.LayoutParams lp) {
         if (lp == null || !isOverlayWindowType(lp.type)) return;
         boolean isVisible = (view == null || view.getVisibility() == View.VISIBLE);
+        boolean isEmptyProxy = isTransparentEmptyChatHeadProxy(view);
         float maxOpacity = DEFAULT_MAX_OBSCURING_OPACITY;
         if (Build.VERSION.SDK_INT >= 31 && view != null && view.getContext() != null) {
             try {
@@ -664,18 +778,78 @@ public final class MessengerVoiceAndStoryHelpers {
                 }
             } catch (Throwable ignored) {}
         }
-        int[] flagsArr = { lp.flags };
+        int[] fwh = { lp.flags, lp.width, lp.height };
         float[] alphaArr = { lp.alpha };
-        applyChatHeadSanitization(view, Build.VERSION.SDK_INT, maxOpacity, isVisible, lp.width, lp.height, flagsArr, alphaArr);
-        lp.flags = flagsArr[0];
+        // Compute restored safeFlags BEFORE tracking ACTIVE_PASSTHROUGH_CHAT_HEADS so Hide->Show
+        // touchable chat heads never pollute the stacked passthrough counter.
+        applyChatHeadSanitization(
+                view, Build.VERSION.SDK_INT, maxOpacity, isVisible, isEmptyProxy, fwh, alphaArr);
+        boolean isPassthrough = isVisible && !isEmptyProxy && (fwh[0] & CHAT_HEAD_FLAG_NOT_TOUCHABLE) != 0;
+        int passthroughCount = 1;
+        if (view != null) {
+            synchronized (ACTIVE_PASSTHROUGH_CHAT_HEADS) {
+                if (isPassthrough) {
+                    ACTIVE_PASSTHROUGH_CHAT_HEADS.put(view, Boolean.TRUE);
+                    passthroughCount = Math.max(1, ACTIVE_PASSTHROUGH_CHAT_HEADS.size());
+                } else {
+                    ACTIVE_PASSTHROUGH_CHAT_HEADS.remove(view);
+                }
+            }
+        }
+        if (isPassthrough && passthroughCount > 1) {
+            float effectiveCap = computeStackedChatHeadOpacityCap(maxOpacity, passthroughCount);
+            alphaArr[0] = computeSafeChatHeadAlpha(
+                    Build.VERSION.SDK_INT, alphaArr[0], effectiveCap, true, true, false);
+        }
+        lp.flags = fwh[0];
+        lp.width = fwh[1];
+        lp.height = fwh[2];
         lp.alpha = alphaArr[0];
         if (Build.VERSION.SDK_INT >= 30) {
             Api30CutoutHelper.upgradeShortEdgesToAlways(lp);
+        }
+        if (isVisible && view != null && view.getContext() != null
+                && MessengerWaveVHelpers.isMiniChatBoundsGuardActive()) {
+            try {
+                android.util.DisplayMetrics dm = view.getContext().getResources().getDisplayMetrics();
+                if (dm != null && dm.widthPixels > 0 && dm.heightPixels > 0) {
+                    int minVisiblePx = Math.max(24, Math.round(48f * dm.density));
+                    int[] clamped = MessengerWaveVHelpers.clampChatHeadCoordinates(
+                            lp.x, lp.y, lp.width, lp.height, dm.widthPixels, dm.heightPixels, minVisiblePx, lp.gravity);
+                    lp.x = clamped[0];
+                    lp.y = clamped[1];
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    /**
+     * Drop-in replacement for {@link View#setVisibility(int)} inside Chat Head window managers
+     * so hiding a floating Chat Head root immediately syncs passthrough flags & zero alpha to
+     * {@link WindowManager} without leaving stale transparent input blockers.
+     */
+    public static void setChatHeadVisibilityAndSync(View view, int visibility) {
+        if (view == null) return;
+        view.setVisibility(visibility);
+        ViewGroup.LayoutParams rawLp = view.getLayoutParams();
+        if (!(rawLp instanceof WindowManager.LayoutParams)) return;
+        WindowManager.LayoutParams lp = (WindowManager.LayoutParams) rawLp;
+        if (!isOverlayWindowType(lp.type)) return;
+        sanitizeChatHeadLayoutParams(view, lp);
+        Context ctx = view.getContext();
+        if (ctx != null && view.isAttachedToWindow()) {
+            try {
+                WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+                if (wm != null) {
+                    wm.updateViewLayout(view, lp);
+                }
+            } catch (Throwable ignored) {}
         }
     }
 
     public static void safeAddChatHeadView(ViewManager vm, View view, ViewGroup.LayoutParams rawLp) {
         if (vm == null || view == null) return;
+        attachDetachCleanupListener(view);
         if (rawLp instanceof WindowManager.LayoutParams) {
             sanitizeChatHeadLayoutParams(view, (WindowManager.LayoutParams) rawLp);
         }
@@ -684,8 +858,35 @@ public final class MessengerVoiceAndStoryHelpers {
         } catch (Throwable ignored) {}
     }
 
+    private static void attachDetachCleanupListener(View view) {
+        if (view == null) return;
+        synchronized (DETACH_CLEANUP_ATTACHED) {
+            if (Boolean.TRUE.equals(DETACH_CLEANUP_ATTACHED.get(view))) return;
+            DETACH_CLEANUP_ATTACHED.put(view, Boolean.TRUE);
+        }
+        try {
+            view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View v) {}
+
+                @Override
+                public void onViewDetachedFromWindow(View v) {
+                    clearSavedChatHeadState(v);
+                }
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    static boolean hasSavedChatHeadStateForTest(Object viewToken) {
+        if (viewToken == null) return false;
+        synchronized (SAVED_CHAT_HEAD_STATES) {
+            return SAVED_CHAT_HEAD_STATES.containsKey(viewToken);
+        }
+    }
+
     public static void safeUpdateChatHeadLayout(ViewManager vm, View view, ViewGroup.LayoutParams rawLp) {
         if (vm == null || view == null) return;
+        attachDetachCleanupListener(view);
         if (rawLp instanceof WindowManager.LayoutParams) {
             sanitizeChatHeadLayoutParams(view, (WindowManager.LayoutParams) rawLp);
         }

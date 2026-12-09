@@ -1,3 +1,142 @@
+## [1.82.1](https://github.com/k4z3x0r/kazexor-patches/compare/v1.82.0...v1.82.1) (2026-12-09)
+
+### 🐛 Bug Fixes
+
+* **locket:** guard LocketMicrophone RECORD_AUDIO permission & refresh l10n ledger ([383ef20](https://github.com/k4z3x0r/kazexor-patches/commit/383ef2097945976838aad165abfc348d7000590f)), closes [#32](https://github.com/k4z3x0r/kazexor-patches/issues/32)
+
+## [1.82.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.81.0...v1.82.0) (2026-12-09)
+
+### ✨ New Features
+
+* **wave-w:** harden Gmail X0R (20 patches), expand Aurora v5.0 to 222 distinct offline languages & Patch Banner Studio, and remediate P0/P1 security & code-review findings ([c6533cf](https://github.com/k4z3x0r/kazexor-patches/commit/c6533cf1219cca47cddaf4f683e1b8effa239228))
+
+## [1.81.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.80.0...v1.81.0) (2026-12-09)
+
+### ✨ New Features
+
+* **wave-w:** add Gmail X0R (20 patches), 214+ Aurora languages, and fix Locket [#32](https://github.com/k4z3x0r/kazexor-patches/issues/32) & Zalo [#27](https://github.com/k4z3x0r/kazexor-patches/issues/27) ([0a9dce1](https://github.com/k4z3x0r/kazexor-patches/commit/0a9dce1b3b2b55ce44cae51e23802d8c75a7eabd)), closes [#33](https://github.com/k4z3x0r/kazexor-patches/issues/33)
+
+## [1.80.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.79.0...v1.80.0) (2026-12-09)
+
+### ✨ New Features
+
+* **capcut:** integrate pro unlock, export, watermark, template, and bypass patches ([4015ca7](https://github.com/k4z3x0r/kazexor-patches/commit/4015ca7c87f54010f4d0c6a669878586f1ab9471))
+
+## [1.79.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.78.0...v1.79.0) (2026-12-09)
+
+### ✨ New Features
+
+* **issues:** complete Zalo [#20](https://github.com/k4z3x0r/kazexor-patches/issues/20) 4-surface Photos picker, fix Maps 26.49 ART VerifyErrors & unified SearchAds, harden Zalo [#27](https://github.com/k4z3x0r/kazexor-patches/issues/27)/[#5](https://github.com/k4z3x0r/kazexor-patches/issues/5)/[#22](https://github.com/k4z3x0r/kazexor-patches/issues/22)/[#30](https://github.com/k4z3x0r/kazexor-patches/issues/30)/[#6](https://github.com/k4z3x0r/kazexor-patches/issues/6), Locket [#19](https://github.com/k4z3x0r/kazexor-patches/issues/19), Tinder [#21](https://github.com/k4z3x0r/kazexor-patches/issues/21) & align CapCut [#23](https://github.com/k4z3x0r/kazexor-patches/issues/23)-[#25](https://github.com/k4z3x0r/kazexor-patches/issues/25) policy ([f181724](https://github.com/k4z3x0r/kazexor-patches/commit/f181724fb319f7e2baabb430c91b9c94136d2e7d))
+
+## [1.78.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.77.0...v1.78.0) (2026-12-09)
+
+### ✨ New Features
+
+* **aurora:** add AuroraPerformanceGovernor, CRC32 X0R1 theme share codes, and 68-locale / 6-RTL localization ([9ce0ed6](https://github.com/k4z3x0r/kazexor-patches/commit/9ce0ed6749f105c6ba0ca1ac96a9788fded34f53))
+
+### 🐛 Bug Fixes
+
+* **wave-t:** fix Zalo [#22](https://github.com/k4z3x0r/kazexor-patches/issues/22) QuickCommentView VerifyError, harden Mini Chat overlays, CapCut [#24](https://github.com/k4z3x0r/kazexor-patches/issues/24) CDN, and D8 return hooks ([fc1198e](https://github.com/k4z3x0r/kazexor-patches/commit/fc1198ec118fb789c8daed55e119ad031ee843fb))
+
+## [1.77.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.76.0...v1.77.0) (2026-12-09)
+
+### ✨ New Features
+
+* **wave-v:** add +169 verified non-root patches across all 22 portfolio apps (1780 -> 1949) ([b2730a8](https://github.com/k4z3x0r/kazexor-patches/commit/b2730a8e84437450544db2b4864def8eb60e4395))
+* **wave-v:** deliver Wave V full 22-app integration, security/review remediation & 48-app sync (2,308 unique patches) ([877c076](https://github.com/k4z3x0r/kazexor-patches/commit/877c076d88c54fa6bd16d40eff0efb7e007b1c84))
+* **wave-v:** freeze audit baseline, merge AuroraPerformanceGovernor & X0R1 theme codes, harden all 43 RETURN_VOID hooks ([94d703b](https://github.com/k4z3x0r/kazexor-patches/commit/94d703b0587f164fac6e5ec98a1353f84376951b))
+
+### 🐛 Bug Fixes
+
+* **wave-v:** remediate all security & code review findings across 22 apps (audit PASS/APPROVE) ([0665e73](https://github.com/k4z3x0r/kazexor-patches/commit/0665e73e1ed6f6f6f058cb35500c114e5994f6bd))
+* **zalo:** eliminate D8 p0-clobber in ChatDrawerButton and MinimalTopBar & reconcile Wave V ledgers ([50c3fba](https://github.com/k4z3x0r/kazexor-patches/commit/50c3fbab77f5eeb8e2eb9f1493de95dff2d39614))
+
+## [1.76.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.75.0...v1.76.0) (2026-12-09)
+
+### ✨ New Features
+
+* **aurora,maps:** port AuroraPerformanceGovernor & CRC32 X0R1 share codes (preserving 96 locales/9 RTL) and fix Maps 26.49 Explore Sheet & Sponsored SearchAds ([#28](https://github.com/k4z3x0r/kazexor-patches/issues/28)) ([3b598cf](https://github.com/k4z3x0r/kazexor-patches/commit/3b598cf58949164d8e9d5b280079ce66e351c3af))
+* **batch2a:** add Snapchat, VSCO & Deezer X0R suites (29 zero-R8 patches, dual-device verified) & fix MobileAdsInitProvider ([d78e2c6](https://github.com/k4z3x0r/kazexor-patches/commit/d78e2c64c66fde865076116de8e2b9f3bfea8965))
+* **batch2b:** add Alight Motion, PicsArt, Lightroom, InShot, Remini & KineMaster X0R strictly non-entitlement suites (55 zero-R8 patches) ([01bb27b](https://github.com/k4z3x0r/kazexor-patches/commit/01bb27b3ccec7b5f4482eaf68299d8729a5cb36a))
+* **brave:** add Brave X0R 26-patch multi-channel suite with Aurora v4.0 Hub ([d058c8c](https://github.com/k4z3x0r/kazexor-patches/commit/d058c8c055146bdf34bcc6dab6cad2550a323cdd))
+* **pinterest:** add Pinterest X0R 14.46.0 suite with 16 zero-R8 patches and Aurora v4.0 Hub ([a0c3313](https://github.com/k4z3x0r/kazexor-patches/commit/a0c33131511bf8a7e1934de82696241a3e099ac2))
+* **reddit:** add Reddit X0R 2026.49.0 suite with 31 zero-R8 patches and Aurora v4.0 Hub ([4aac926](https://github.com/k4z3x0r/kazexor-patches/commit/4aac926260d2b7b284dfd0dc1ce71efbb1965d75))
+* **tiktoklite:** add TikTok Lite X0R suite (14 zero-R8 patches + Aurora v4.0 Hub, dual-device verified) ([d437969](https://github.com/k4z3x0r/kazexor-patches/commit/d437969bddc1483c8470792180b9d83d74e3e909))
+
+### 🐛 Bug Fixes
+
+* **patches:** add shared ReturnHookSafety.isParamIntact() D8 clobber guard across Wave V & core hook engines ([9602297](https://github.com/k4z3x0r/kazexor-patches/commit/9602297759f9f7de51312d57ff5221bb287e73b7))
+* **zalo:** prevent chat head touch-freeze after camera exit ([#30](https://github.com/k4z3x0r/kazexor-patches/issues/30)) & boost dark-mode Google Photos icon contrast ([#20](https://github.com/k4z3x0r/kazexor-patches/issues/20)) ([8790024](https://github.com/k4z3x0r/kazexor-patches/commit/8790024c3df0e5914c9b5b39c63911f435ac7497))
+
+## [1.75.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.74.0...v1.75.0) (2026-12-09)
+
+### ✨ New Features
+
+* expand KazeXor Patches to 36 apps (+14 Morphe catalog apps, Aurora X0R v4.0) ([cde09ae](https://github.com/k4z3x0r/kazexor-patches/commit/cde09ae5e3865a41174ecc604ba90f3856c8016a))
+
+## [1.74.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.73.1...v1.74.0) (2026-12-08)
+
+### ✨ New Features
+
+* **instagram:** expand Instagram X0R to 300 verified non-root patches (+52) & harden Discord [#26](https://github.com/k4z3x0r/kazexor-patches/issues/26) ([506c206](https://github.com/k4z3x0r/kazexor-patches/commit/506c2068dd524570848a39fe5a1f85e30a50d3c0))
+
+## [1.73.1](https://github.com/k4z3x0r/kazexor-patches/compare/v1.73.0...v1.73.1) (2026-12-08)
+
+### 🐛 Bug Fixes
+
+* **discord:** prevent QuestDock null 'type' crash after login ([#26](https://github.com/k4z3x0r/kazexor-patches/issues/26)) ([f3ae0b3](https://github.com/k4z3x0r/kazexor-patches/commit/f3ae0b39d52df1b3db030f30efe343e0d726a7e3))
+
+## [1.73.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.72.0...v1.73.0) (2026-12-08)
+
+### ✨ New Features
+
+* **capcut:** fix Security Notice [#23](https://github.com/k4z3x0r/kazexor-patches/issues/23), scope clone deep links & expand to 52 patches (Wave P) ([3f77ce7](https://github.com/k4z3x0r/kazexor-patches/commit/3f77ce781f247395dc4090a71b5b69901476b00a))
+* **l10n:** expand Aurora X0R to 96 verified global locales & 9 RTL scripts (18,432 strings) ([5d8503b](https://github.com/k4z3x0r/kazexor-patches/commit/5d8503b7f1677e1dd22e8883f6416829195f17ba))
+* **wave-p:** sync IG (+8), FB (+7), Discord (+7) upstreams & harden Threads 457/458 (1,604 total patches) ([cedb911](https://github.com/k4z3x0r/kazexor-patches/commit/cedb911b5cfaab6e88cd8d25fab09b55cc1cfec7))
+* **wave-p:** unify 1,780 verified non-root patches across 22 apps, Aurora v4.0 (96 locales + 9 RTL), CapCut [#23](https://github.com/k4z3x0r/kazexor-patches/issues/23)-[#25](https://github.com/k4z3x0r/kazexor-patches/issues/25) & R3 zero-defect hardening ([dd7047a](https://github.com/k4z3x0r/kazexor-patches/commit/dd7047a7d25465f887fdff8d81fb14733fe0ac50))
+
+### 🐛 Bug Fixes
+
+* **capcut:** resolve Issue [#24](https://github.com/k4z3x0r/kazexor-patches/issues/24) Filters/Effects Shark WAF block & hook ValidDomainManager.d (53 patches, 1,605 total) ([e9f72e1](https://github.com/k4z3x0r/kazexor-patches/commit/e9f72e1c83cebf67d70b912bcb5901cebba6c89e))
+* **wave-p:** complete R3 zero-defect polish (IG replay/fail-closed DM/Reels guard, FB reel-page/URI/order, Discord /x0r-mute/CSV/hashed token, CapCut backup/clipboard/hosts) ([e9e8121](https://github.com/k4z3x0r/kazexor-patches/commit/e9e812174607bd23ef92ec093f416315f52d5966))
+* **wave-p:** remediate all R1 security & code-review findings (live wire IG/FB/Discord, harden CapCut/Threads) ([8031a2a](https://github.com/k4z3x0r/kazexor-patches/commit/8031a2a39da9438ebbbbd341cd0ff98d54ca8a9e))
+
+## [1.72.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.71.0...v1.72.0) (2026-12-08)
+
+### ✨ New Features
+
+* **wave-p:** unify 1,749 non-root patches across 22 apps, Aurora v4.0 (80 locales + 8 RTL), Photos & SoundCloud ART fixes, Tinder [#21](https://github.com/k4z3x0r/kazexor-patches/issues/21) login suite & strict ART gate ([a2004b7](https://github.com/k4z3x0r/kazexor-patches/commit/a2004b72db76a8e213e3154c9eec919ef98995cb))
+
+## [1.71.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.70.0...v1.71.0) (2026-12-08)
+
+### ✨ New Features
+
+* **wave-q:** Aurora v4.0 (75 locales / 7 RTL), 0 fake switches across Discord/FB/IG & FB clone per-package Meta perms ([e932082](https://github.com/k4z3x0r/kazexor-patches/commit/e93208232eb31aeb42a1d555cbc3abbbd0ec6d5a))
+
+## [1.70.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.69.0...v1.70.0) (2026-12-08)
+
+### ✨ New Features
+
+* **portfolio:** add 7 Wave P apps (Gboard, WhatsApp, YouTube Kids/TV/Unplugged/VR) expanding suite to 22 apps ([8091c00](https://github.com/k4z3x0r/kazexor-patches/commit/8091c00151a451845fac71a9f8139db304f7bf2f))
+* **tinder:** add opt-in GmsCore support for Google Login and push ([#21](https://github.com/k4z3x0r/kazexor-patches/issues/21)) ([0efb06f](https://github.com/k4z3x0r/kazexor-patches/commit/0efb06f31822be1f4cf9fbdab61dc13853b8adcc))
+
+### 🐛 Bug Fixes
+
+* **capcut:** allowlist regional CapCut effect/filter CDNs in Helios host check ([#24](https://github.com/k4z3x0r/kazexor-patches/issues/24)) ([b122401](https://github.com/k4z3x0r/kazexor-patches/commit/b12240193f1cf250ce0f809dc7bec1b85023a349))
+* **capcut:** block regional mon-/log-/applog- telemetry prefixes in functional host allowlist ([#24](https://github.com/k4z3x0r/kazexor-patches/issues/24)) ([e1498eb](https://github.com/k4z3x0r/kazexor-patches/commit/e1498ebefcdec6690baf48fb947b1f5f0eff2ad1))
+
+## [1.69.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.68.0...v1.69.0) (2026-12-08)
+
+### ✨ New Features
+
+* **wave-r:** reach 1,602 verified patches across 15 apps (+26 Wave R innovations, IG HushGram hooks, D8 ReturnVoidSafety, Zalo minSdk=32, 30/30 dual-device E2E & 21/21 registries) ([b6d5863](https://github.com/k4z3x0r/kazexor-patches/commit/b6d5863bb33f5899eb04d0f8cbf9951bb6869302))
+
+## [1.68.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.67.0...v1.68.0) (2026-12-08)
+
+### ✨ New Features
+
+* **wave-s:** fix Zalo [#22](https://github.com/k4z3x0r/kazexor-patches/issues/22) QuickCommentView.R6 VerifyError, add FB internal links & Discord wordMute/lastSeen, harden Photos SQL/CapCut clone/Tinder [#21](https://github.com/k4z3x0r/kazexor-patches/issues/21), add Crash Triage Engine & all 21 Section 69 registries ([b662d22](https://github.com/k4z3x0r/kazexor-patches/commit/b662d229b1c6f202d99a3e97c4dc0091ec35cf2d)), closes [#23](https://github.com/k4z3x0r/kazexor-patches/issues/23)
+
 ## [1.67.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.66.1...v1.67.0) (2026-12-08)
 
 ### ✨ New Features

@@ -4,6 +4,9 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -27,10 +30,13 @@ public final class ChatHeadAction {
     private static final String TAG = "ChatHeadAction";
 
     static final float DEFAULT_MAX_OBSCURING_OPACITY = 0.8f;
+    static final int FLAG_DIM_BEHIND = WindowManager.LayoutParams.FLAG_DIM_BEHIND;
     static final int FLAG_NOT_FOCUSABLE = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
     static final int FLAG_NOT_TOUCHABLE = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
     static final int FLAG_NOT_TOUCH_MODAL = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
     static final int TYPE_APPLICATION_OVERLAY = 2038;
+    // App-scoped View tag key (prefix 0x5A satisfies Android View.setTag key >>> 24 >= 2, zero 0x7f... IDs)
+    static final int TAG_SAVED_PROXY_SIZE = 0x5A434850;
 
     @SuppressWarnings("deprecation")
     static boolean isOverlayWindowType(int type) {
@@ -49,16 +55,24 @@ public final class ChatHeadAction {
         final int width;
         final int height;
         final int appliedHiddenFlags;
+        final boolean fromHidden;
+        final int addedFlagsMask;
+        final int clearedFlagsMask;
 
-        SavedOverlayState(int flags, int width, int height, int appliedHiddenFlags) {
+        SavedOverlayState(int flags, int width, int height, int appliedHiddenFlags, boolean fromHidden) {
             this.flags = flags;
             this.width = width;
             this.height = height;
             this.appliedHiddenFlags = appliedHiddenFlags;
+            this.fromHidden = fromHidden;
+            this.addedFlagsMask = appliedHiddenFlags & ~flags;
+            this.clearedFlagsMask = flags & ~appliedHiddenFlags;
         }
     }
 
     private static final WeakHashMap<Object, SavedOverlayState> SAVED_VISIBLE_STATES = new WeakHashMap<>();
+    private static final WeakHashMap<Object, Boolean> ACTIVE_PASSTHROUGH_OVERLAYS = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> DETACH_CLEANUP_REGISTERED = new WeakHashMap<>();
 
     private static volatile Field cachedCameraModeField;
     private static volatile boolean cameraModeFieldResolved;
@@ -84,17 +98,60 @@ public final class ChatHeadAction {
     }
 
     /**
+     * Computes the per-overlay opacity cap when {@code overlayCount} passthrough overlays are
+     * stacked simultaneously on Android 12–18, matching AOSP {@code InputDispatcher}'s combined
+     * obscuring formula {@code 1 - prod(1 - alpha_i) <= maxObscuringOpacity}.
+     */
+    static float computeStackedOverlayOpacityCap(float maxObscuringOpacity, int overlayCount) {
+        float clampedMax = (maxObscuringOpacity > 0.0f && maxObscuringOpacity <= 1.0f)
+            ? maxObscuringOpacity
+            : DEFAULT_MAX_OBSCURING_OPACITY;
+        if (overlayCount <= 1) {
+            return clampedMax;
+        }
+        double perWindow = 1.0d - Math.pow(Math.max(0.0d, 1.0d - clampedMax), 1.0d / overlayCount);
+        float cap = (float) Math.max(0.01d, Math.min(clampedMax, perWindow - 0.005d));
+        return Float.isNaN(cap) ? clampedMax : cap;
+    }
+
+    private static boolean isFullyTransparentDrawable(Drawable bg) {
+        if (bg == null) return true;
+        try {
+            if (bg instanceof ColorDrawable) {
+                return (((ColorDrawable) bg).getColor() >>> 24) == 0;
+            }
+            @SuppressWarnings("deprecation")
+            int opacity = bg.getOpacity();
+            return opacity == PixelFormat.TRANSPARENT;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Returns {@code true} strictly for leaf plain transparent touch-proxy {@link View}s
+     * ({@code view.getClass() == View.class} with a transparent background), so empty
+     * {@link ViewGroup} containers awaiting child inflation are never permanently collapsed to 0x0.
+     */
+    static boolean isTransparentEmptyProxyView(View view) {
+        if (view == null) return false;
+        if (view.getClass() != View.class) return false;
+        return isFullyTransparentDrawable(view.getBackground());
+    }
+
+    /**
      * Computes safe {@link WindowManager.LayoutParams#flags} for Mini Chat / Chat Head overlay
      * windows so surrounding controls remain interactive and hidden windows never steal input.
      */
     static int computeSafeOverlayFlags(int flags, int width, int height, boolean isVisible) {
         if (!isVisible) {
-            return (flags | FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE) & ~FLAG_NOT_TOUCH_MODAL;
+            return (flags | FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE)
+                & ~(FLAG_NOT_TOUCH_MODAL | FLAG_DIM_BEHIND);
         }
         boolean notTouchable = (flags & FLAG_NOT_TOUCHABLE) != 0;
         if (notTouchable) {
-            // Passthrough overlays must never hold input focus.
-            return flags | FLAG_NOT_FOCUSABLE;
+            // Passthrough overlays must never hold input focus or dim behind surrounding UI.
+            return (flags | FLAG_NOT_FOCUSABLE) & ~FLAG_DIM_BEHIND;
         }
         boolean focusable = (flags & FLAG_NOT_FOCUSABLE) == 0;
         boolean fullScreen = (width == ViewGroup.LayoutParams.MATCH_PARENT
@@ -165,30 +222,51 @@ public final class ChatHeadAction {
                 saved = SAVED_VISIBLE_STATES.remove(viewToken);
             }
             if (saved != null) {
-                if (origFlags == saved.appliedHiddenFlags) {
+                if (saved.fromHidden && origFlags == saved.appliedHiddenFlags) {
                     origFlags = saved.flags;
+                } else {
+                    // Issue #22 / #30 fix: undo ONLY the flag bits we mutated while preserving unrelated
+                    // drag/keyboard/IM/watch-outside flags Zalo updated during hide/camera/collapse.
+                    origFlags &= ~saved.addedFlagsMask;
+                    if ((origFlags & FLAG_NOT_FOCUSABLE) == 0) {
+                        origFlags |= saved.clearedFlagsMask;
+                    } else if ((origFlags & FLAG_NOT_TOUCHABLE) == 0) {
+                        origFlags |= (saved.clearedFlagsMask & FLAG_DIM_BEHIND);
+                    }
                 }
                 if (origWidth == 0 && origHeight == 0 && (saved.width != 0 || saved.height != 0)) {
                     origWidth = saved.width;
                     origHeight = saved.height;
                 }
             }
-        }
-
-        int safeFlags = computeSafeOverlayFlags(origFlags, origWidth, origHeight, isVisible);
-        if (!isVisible && viewToken != null) {
-            synchronized (SAVED_VISIBLE_STATES) {
-                if (!SAVED_VISIBLE_STATES.containsKey(viewToken)) {
-                    SAVED_VISIBLE_STATES.put(
-                        viewToken,
-                        new SavedOverlayState(origFlags, origWidth, origHeight, safeFlags)
-                    );
+            if (origWidth == 0 && origHeight == 0 && viewToken instanceof View) {
+                int[] taggedSize = readSavedProxySizeTag((View) viewToken);
+                if (taggedSize != null && (taggedSize[0] != 0 || taggedSize[1] != 0)) {
+                    origWidth = taggedSize[0];
+                    origHeight = taggedSize[1];
                 }
             }
         }
 
+        int safeFlags = computeSafeOverlayFlags(origFlags, origWidth, origHeight, isVisible);
         boolean notTouchable = (safeFlags & FLAG_NOT_TOUCHABLE) != 0;
         boolean isEmptyTouchProxy = (isPlainViewClass && notTouchable);
+
+        if (viewToken != null && (!isVisible || (isEmptyTouchProxy && (origWidth != 0 || origHeight != 0)))) {
+            synchronized (SAVED_VISIBLE_STATES) {
+                if (!SAVED_VISIBLE_STATES.containsKey(viewToken)) {
+                    SAVED_VISIBLE_STATES.put(
+                        viewToken,
+                        new SavedOverlayState(origFlags, origWidth, origHeight, safeFlags, !isVisible)
+                    );
+                }
+            }
+            if (isVisible && isEmptyTouchProxy && (origWidth != 0 || origHeight != 0) && viewToken instanceof View) {
+                saveProxySizeTag((View) viewToken, origWidth, origHeight);
+            }
+        } else if (isVisible && !isEmptyTouchProxy && viewToken instanceof View) {
+            clearProxySizeTag((View) viewToken);
+        }
         inoutFlagsWH[0] = safeFlags;
         inoutFlagsWH[1] = isEmptyTouchProxy ? 0 : origWidth;
         inoutFlagsWH[2] = isEmptyTouchProxy ? 0 : origHeight;
@@ -197,10 +275,73 @@ public final class ChatHeadAction {
         );
     }
 
+    private static int[] readSavedProxySizeTag(View view) {
+        if (view == null) return null;
+        try {
+            Object tag = view.getTag(TAG_SAVED_PROXY_SIZE);
+            if (tag instanceof int[]) {
+                int[] arr = (int[]) tag;
+                if (arr.length == 2) return arr;
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private static void saveProxySizeTag(View view, int width, int height) {
+        if (view == null) return;
+        try {
+            if (readSavedProxySizeTag(view) == null) {
+                view.setTag(TAG_SAVED_PROXY_SIZE, new int[]{ width, height });
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private static void clearProxySizeTag(View view) {
+        if (view == null) return;
+        try {
+            view.setTag(TAG_SAVED_PROXY_SIZE, null);
+        } catch (Throwable ignored) { }
+    }
+
+    static void restoreSavedProxySize(View view) {
+        if (view == null) return;
+        SavedOverlayState saved;
+        synchronized (SAVED_VISIBLE_STATES) {
+            saved = SAVED_VISIBLE_STATES.remove(view);
+        }
+        int[] tagged = readSavedProxySizeTag(view);
+        int restoreW = tagged != null ? tagged[0] : (saved != null ? saved.width : 0);
+        int restoreH = tagged != null ? tagged[1] : (saved != null ? saved.height : 0);
+        clearProxySizeTag(view);
+        if (restoreW != 0 || restoreH != 0) {
+            try {
+                ViewGroup.LayoutParams lp = view.getLayoutParams();
+                if (lp != null && lp.width == 0 && lp.height == 0) {
+                    lp.width = restoreW;
+                    lp.height = restoreH;
+                }
+            } catch (Throwable ignored) { }
+        }
+    }
+
     static void clearSavedOverlayState(Object viewToken) {
         if (viewToken == null) return;
+        synchronized (ACTIVE_PASSTHROUGH_OVERLAYS) {
+            ACTIVE_PASSTHROUGH_OVERLAYS.remove(viewToken);
+        }
+        if (viewToken instanceof View) {
+            restoreSavedProxySize((View) viewToken);
+            return;
+        }
         synchronized (SAVED_VISIBLE_STATES) {
             SAVED_VISIBLE_STATES.remove(viewToken);
+        }
+    }
+
+    static boolean hasSavedOverlayStateForTest(Object viewToken) {
+        if (viewToken == null) return false;
+        synchronized (SAVED_VISIBLE_STATES) {
+            return SAVED_VISIBLE_STATES.containsKey(viewToken);
         }
     }
 
@@ -208,17 +349,50 @@ public final class ChatHeadAction {
     public static void sanitizeOverlayLayoutParams(Context context, View view, WindowManager.LayoutParams lp) {
         if (lp == null || !isOverlayWindowType(lp.type)) return;
         boolean isVisible = (view == null || view.getVisibility() == View.VISIBLE);
-        boolean isPlainViewClass = (view != null && view.getClass() == View.class);
+        boolean isEmptyProxy = isTransparentEmptyProxyView(view);
         float maxOpacity = resolveMaxObscuringOpacity(context);
         int[] fwh = { lp.flags, lp.width, lp.height };
         float[] alphaArr = { lp.alpha };
-        applyOverlaySanitization(view, Build.VERSION.SDK_INT, maxOpacity, isVisible, isPlainViewClass, fwh, alphaArr);
+        // Restore/compute safeFlags BEFORE updating ACTIVE_PASSTHROUGH_OVERLAYS so a touchable
+        // floating chat transitioning Hide->Show does not pollute the stacked passthrough counter.
+        applyOverlaySanitization(view, Build.VERSION.SDK_INT, maxOpacity, isVisible, isEmptyProxy, fwh, alphaArr);
+        boolean isPassthrough = isVisible && !isEmptyProxy && (fwh[0] & FLAG_NOT_TOUCHABLE) != 0;
+        int passthroughCount = 1;
+        if (view != null) {
+            synchronized (ACTIVE_PASSTHROUGH_OVERLAYS) {
+                if (isPassthrough) {
+                    ACTIVE_PASSTHROUGH_OVERLAYS.put(view, Boolean.TRUE);
+                    passthroughCount = Math.max(1, ACTIVE_PASSTHROUGH_OVERLAYS.size());
+                } else {
+                    ACTIVE_PASSTHROUGH_OVERLAYS.remove(view);
+                }
+            }
+        }
+        if (isPassthrough && passthroughCount > 1) {
+            float effectiveOpacityCap = computeStackedOverlayOpacityCap(maxOpacity, passthroughCount);
+            alphaArr[0] = computeSafeOverlayAlpha(
+                Build.VERSION.SDK_INT, alphaArr[0], effectiveOpacityCap, true, true, false
+            );
+        }
         lp.flags = fwh[0];
         lp.width = fwh[1];
         lp.height = fwh[2];
         lp.alpha = alphaArr[0];
         if (Build.VERSION.SDK_INT >= 30) {
             Api30Cutout.upgradeShortEdgesToAlways(lp);
+        }
+        if (isVisible && context != null && WaveVZaloSuite.isMiniChatBoundsGuardEnabled(context)) {
+            try {
+                android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+                if (dm != null && dm.widthPixels > 0 && dm.heightPixels > 0) {
+                    int minVisiblePx = Math.max(24, Math.round(48f * dm.density));
+                    int[] clamped = WaveVZaloSuite.clampOverlayCoordinates(
+                        lp.x, lp.y, lp.width, lp.height, dm.widthPixels, dm.heightPixels, minVisiblePx, lp.gravity
+                    );
+                    lp.x = clamped[0];
+                    lp.y = clamped[1];
+                }
+            } catch (Throwable ignored) { }
         }
     }
 
@@ -246,6 +420,7 @@ public final class ChatHeadAction {
     /** Drop-in replacement for {@link ViewManager#addView} inside Mini Chat overlay managers. */
     public static void safeAddOverlayView(ViewManager vm, View view, ViewGroup.LayoutParams rawLp) {
         if (vm == null || view == null) return;
+        attachDetachCleanupListener(view);
         if (rawLp instanceof WindowManager.LayoutParams) {
             sanitizeOverlayLayoutParams(view.getContext(), view, (WindowManager.LayoutParams) rawLp);
         }
@@ -256,9 +431,28 @@ public final class ChatHeadAction {
         }
     }
 
+    private static void attachDetachCleanupListener(View view) {
+        if (view == null) return;
+        synchronized (DETACH_CLEANUP_REGISTERED) {
+            if (Boolean.TRUE.equals(DETACH_CLEANUP_REGISTERED.get(view))) return;
+            DETACH_CLEANUP_REGISTERED.put(view, Boolean.TRUE);
+        }
+        try {
+            view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { }
+
+                @Override
+                public void onViewDetachedFromWindow(View v) {
+                    clearSavedOverlayState(v);
+                }
+            });
+        } catch (Throwable ignored) { }
+    }
+
     /** Drop-in replacement for {@link ViewManager#updateViewLayout} inside Mini Chat overlay managers. */
     public static void safeUpdateOverlayLayout(ViewManager vm, View view, ViewGroup.LayoutParams rawLp) {
         if (vm == null || view == null) return;
+        attachDetachCleanupListener(view);
         if (rawLp instanceof WindowManager.LayoutParams) {
             sanitizeOverlayLayoutParams(view.getContext(), view, (WindowManager.LayoutParams) rawLp);
         }

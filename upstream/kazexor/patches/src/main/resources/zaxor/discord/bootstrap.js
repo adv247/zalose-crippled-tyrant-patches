@@ -33,7 +33,9 @@
     channelId: null,
     mutedChannelId: null,
     selfUserId: null,
+    selfMute: false,
     selfDeaf: false,
+    peakParticipants: 0,
     timerHandle: null,
     emptyTimerHandle: null,
     deafTimerHandle: null,
@@ -346,6 +348,21 @@
             if (kw.length >= 2) out.push(kw);
           }
           liveCfg.keywords = out;
+        }
+        var rawWordMuteRules = (typeof parsed.wordMuteRules === "string" || Array.isArray(parsed.wordMuteRules))
+          ? parsed.wordMuteRules
+          : (typeof parsed.keywords === "string" ? parsed.keywords : null);
+        if (rawWordMuteRules !== null) {
+          waveO.wordMuteRules = compileWordRules(rawWordMuteRules);
+        }
+        if (parsed.wordMuteMode === "hide" || parsed.wordMuteMode === "collapse") {
+          waveO.wordMuteMode = parsed.wordMuteMode;
+        }
+        if (typeof parsed.wordMuteMaxChars === "number" && isFinite(parsed.wordMuteMaxChars)) {
+          waveO.wordMuteMaxChars = Math.max(0, Math.min(8000, Math.floor(parsed.wordMuteMaxChars)));
+        }
+        if (typeof parsed.wordMuteMaxLines === "number" && isFinite(parsed.wordMuteMaxLines)) {
+          waveO.wordMuteMaxLines = Math.max(0, Math.min(200, Math.floor(parsed.wordMuteMaxLines)));
         }
         if (typeof parsed.animSpeedPct === "number" && isFinite(parsed.animSpeedPct)) {
           liveCfg.animSpeedPct = Math.max(10, Math.min(150, Math.floor(parsed.animSpeedPct)));
@@ -1003,6 +1020,13 @@
     knownFriendIds: Object.create(null),
     selfRemovedIds: Object.create(null),
     lastSeenByUser: Object.create(null),
+    lastSeenOrder: [],
+    wordMuteRules: [],
+    wordMuteMode: "collapse",
+    wordMuteMaxChars: 1800,
+    wordMuteMaxLines: 25,
+    revealedMutedMessageIds: Object.create(null),
+    revealedMutedOrder: [],
     goLiveSessions: Object.create(null),
     focusAllowGuildIds: Object.create(null),
     channelDensityMap: Object.create(null),
@@ -1026,6 +1050,11 @@
     liveDraftLength: 0,
     liveDraftLimit: 2000,
     composerExpanded: false,
+    typingAvatarsMax: 3,
+    channelMuteUntil: Object.create(null),
+    pendingClipTokenConfirm: { hash: null, len: 0, atMonoMs: -1 },
+    voiceLastPingMs: -1,
+    voicePacketLossPct: 0,
     pendingSendGuardConfirm: { channelId: null, content: null, mask: 0, atMonoMs: -1 },
     pendingWallConfirm: { channelId: null, content: null, atMonoMs: -1 },
     pendingPiiConfirm: { channelId: null, content: null, atMonoMs: -1 },
@@ -1040,6 +1069,8 @@
     guildFacadeCache: typeof WeakMap === "function" ? new WeakMap() : null,
     profileFacadeCache: typeof WeakMap === "function" ? new WeakMap() : null,
     guildsArrayCache: { src: null, sig: "", out: null },
+    adCreativeNoFill: undefined,
+    noFillCreativeSingleton: Object.freeze({ type: "no_fill" }),
     mediaJobSeq: 0,
     stores: Object.create(null),
     actions: Object.create(null)
@@ -1073,6 +1104,298 @@
 
   function escapeRegexLiteral(s) {
     return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  // Wave P Production Helpers (strictly outside stripped test-hook block)
+  function normalizeTypingAvatarsCap(raw) {
+    if (raw === true) return 3;
+    if (raw === false || raw === 0) return 0;
+    var n = parseInt(raw, 10);
+    return (!isFinite(n) || n <= 0) ? 0 : Math.min(6, n);
+  }
+
+  function clampExpandedBarHeight(viewportH) {
+    var h = typeof viewportH === "number" && isFinite(viewportH) && viewportH > 120 ? viewportH : 480;
+    return Math.max(120, Math.min(Math.floor(h * 0.55), 420));
+  }
+
+  function hasDiscordTokenLeak(text) {
+    if (typeof text !== "string" || text.length < 24) return false;
+    return /https?:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d{15,22}\/[A-Za-z0-9_-]{20,}/i.test(text)
+      || /mfa\.[A-Za-z0-9_-]{20,}/.test(text)
+      || /[A-Za-z0-9_-]{24,28}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{25,45}/.test(text);
+  }
+
+  function fnv1aTokenHash(str) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+    }
+    return h.toString(16);
+  }
+
+  function markdownTableToCsv(markdown) {
+    if (typeof markdown !== "string" || markdown.indexOf("|") < 0) return "";
+    var lines = markdown.split(/\r?\n/);
+    var out = [];
+    for (var li = 0; li < lines.length; li++) {
+      var line = lines[li].trim();
+      if (line.indexOf("|") < 0) continue;
+      if (line.charAt(0) === "|") line = line.slice(1);
+      if (line.charAt(line.length - 1) === "|") line = line.slice(0, -1);
+      var cells = line.split("|");
+      var isSep = true;
+      for (var ci = 0; ci < cells.length; ci++) {
+        var ct = cells[ci].trim();
+        if (!ct || !/^:?-{2,}:?$/.test(ct)) { isSep = false; break; }
+      }
+      if (isSep) continue;
+      var row = [];
+      for (var ri = 0; ri < cells.length; ri++) {
+        var val = cells[ri].trim();
+        if (val.indexOf(",") >= 0 || val.indexOf("\"") >= 0) {
+          row.push("\"" + val.replace(/"/g, "\"\"") + "\"");
+        } else {
+          row.push(val);
+        }
+      }
+      out.push(row.join(","));
+    }
+    return out.length >= 2 ? out.join("\n") : "";
+  }
+
+  function muteChannelTemporarily(channelId, presetOrMs, nowMs) {
+    if (!channelId) return 0;
+    var base = typeof nowMs === "number" ? nowMs : Date.now();
+    var durMs = 0;
+    if (typeof presetOrMs === "number" && isFinite(presetOrMs) && presetOrMs > 0) {
+      durMs = Math.min(presetOrMs, 7 * 86400000);
+    } else if (presetOrMs === "15m") {
+      durMs = 15 * 60000;
+    } else if (presetOrMs === "1h") {
+      durMs = 60 * 60000;
+    } else if (presetOrMs === "8h") {
+      durMs = 8 * 3600000;
+    } else if (presetOrMs === "tomorrow") {
+      var dt = new Date(base);
+      var tomorrow = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + 1, 8, 0, 0, 0).getTime();
+      durMs = Math.max(60000, tomorrow - base);
+    } else {
+      delete waveO.channelMuteUntil[String(channelId)];
+      return 0;
+    }
+    var until = base + durMs;
+    waveO.channelMuteUntil[String(channelId)] = until;
+    return until;
+  }
+
+  function isChannelLocallyMutedNow(channelId, nowMs) {
+    if (!channelId) return false;
+    var key = String(channelId);
+    var until = waveO.channelMuteUntil[key];
+    if (!until) return false;
+    var cur = typeof nowMs === "number" ? nowMs : Date.now();
+    if (cur >= until) {
+      delete waveO.channelMuteUntil[key];
+      return false;
+    }
+    return true;
+  }
+
+  function formatVoiceHealthBadge(pingMs, lossPct) {
+    if (typeof pingMs !== "number" || !isFinite(pingMs) || pingMs < 0) return "";
+    var p = Math.round(pingMs);
+    var l = (typeof lossPct === "number" && isFinite(lossPct) && lossPct > 0) ? Math.round(lossPct) : 0;
+    return " [" + p + "ms" + (l > 0 ? (" " + l + "%") : "") + "]";
+  }
+
+  function safeReadDraftFile(fileMod, path, encoding) {
+    if (!fileMod || typeof fileMod.readFile !== "function") return Promise.resolve(null);
+    var isIgnorableDraftErr = function (err) {
+      if (!err) return false;
+      var s = String(err);
+      return err.name === "AbortError" || err.code === "ENOENT" || s.indexOf("Abort") >= 0 || s.indexOf("ENOENT") >= 0;
+    };
+    var runRead = function () {
+      try {
+        var r = fileMod.readFile(path, encoding);
+        if (r && typeof r.then === "function") {
+          return r.catch(function (err) {
+            if (isIgnorableDraftErr(err)) return null;
+            throw err;
+          });
+        }
+        return Promise.resolve(r);
+      } catch (err) {
+        if (isIgnorableDraftErr(err)) return Promise.resolve(null);
+        return Promise.reject(err);
+      }
+    };
+    if (typeof fileMod.fileExists === "function") {
+      try {
+        var ex = fileMod.fileExists(path);
+        if (ex && typeof ex.then === "function") {
+          return ex.then(function (ok) { return ok ? runRead() : null; }, function (err) {
+            if (isIgnorableDraftErr(err)) return null;
+            throw err;
+          });
+        }
+        return ex ? runRead() : Promise.resolve(null);
+      } catch (err) {
+        if (isIgnorableDraftErr(err)) return Promise.resolve(null);
+        return Promise.reject(err);
+      }
+    }
+    return runRead();
+  }
+
+  function isSafeWordRegexPattern(pat) {
+    if (typeof pat !== "string" || !pat || pat.length > 80) return false;
+    // Linear-time paren-aware scanner: rejects backreferences, lookarounds, ANY quantifier on a group ')',
+    // paren depth > 2, unbounded {m,}, repeat bounds > 32, and > 2 quantifiers total (zero ReDoS).
+    if (/\\([1-9])/.test(pat) || /\(\?[=!<]/.test(pat)) return false;
+    var depth = 0;
+    var inClass = false;
+    var qCount = 0;
+    var optCount = 0;
+    for (var qi = 0; qi < pat.length; qi++) {
+      var ch = pat.charAt(qi);
+      if (ch === "\\") {
+        if (qi + 1 >= pat.length) return false;
+        qi++;
+        continue;
+      }
+      if (inClass) {
+        if (ch === "]") inClass = false;
+        continue;
+      }
+      if (ch === "[") {
+        inClass = true;
+        continue;
+      }
+      if (ch === "(") {
+        depth++;
+        if (depth > 2) return false;
+        continue;
+      }
+      if (ch === ")") {
+        depth--;
+        if (depth < 0) return false;
+        var nextCh = pat.charAt(qi + 1);
+        if (nextCh === "*" || nextCh === "+" || nextCh === "?" || nextCh === "{") return false;
+        continue;
+      }
+      if (ch === "*" || ch === "+") {
+        qCount++;
+        if (qCount > 2) return false;
+      } else if (ch === "?" && (qi === 0 || pat.charAt(qi - 1) !== "(")) {
+        optCount++;
+        if (optCount > 3) return false;
+      } else if (ch === "{") {
+        var closeIdx = pat.indexOf("}", qi + 1);
+        if (closeIdx < 0) return false;
+        var m = /^(\d{1,2})(?:,(\d{1,2}))?$/.exec(pat.slice(qi + 1, closeIdx));
+        if (!m) return false;
+        var lo = parseInt(m[1], 10);
+        var hi = m[2] !== undefined ? parseInt(m[2], 10) : lo;
+        if (hi < lo || hi > 32) return false;
+        qCount++;
+        if (qCount > 2) return false;
+        qi = closeIdx;
+      }
+    }
+    return depth === 0 && !inClass;
+  }
+
+  function revealMutedMessage(msgId) {
+    if (!msgId) return false;
+    var key = String(msgId);
+    if (!waveO.revealedMutedMessageIds[key]) {
+      waveO.revealedMutedMessageIds[key] = true;
+      waveO.revealedMutedOrder.push(key);
+      while (waveO.revealedMutedOrder.length > 500) {
+        var oldKey = waveO.revealedMutedOrder.shift();
+        if (oldKey !== undefined) delete waveO.revealedMutedMessageIds[oldKey];
+      }
+    }
+    return true;
+  }
+
+  function compileWordRules(rawRules) {
+    var list = Array.isArray(rawRules) ? rawRules : (typeof rawRules === "string" ? rawRules.split(/[\r\n,]+/) : []);
+    var compiled = [];
+    for (var i = 0; i < list.length && compiled.length < 64; i++) {
+      var item = String(list[i] || "").trim();
+      if (!item || item.length > 80) continue;
+      if (item.length >= 3 && item.charAt(0) === "/" && item.lastIndexOf("/") > 0) {
+        var lastSlash = item.lastIndexOf("/");
+        var body = item.slice(1, lastSlash);
+        var flags = item.slice(lastSlash + 1).replace(/[^i]/g, "");
+        if (!isSafeWordRegexPattern(body)) continue;
+        try {
+          compiled.push({ kind: "regex", label: item, re: new RegExp(body, flags || "i") });
+        } catch (_) {}
+      } else {
+        compiled.push({ kind: "literal", label: item, needle: item.toLowerCase() });
+      }
+    }
+    return compiled;
+  }
+
+  function matchWordMuteReason(msg, rulesOverride, maxCharsOverride, maxLinesOverride) {
+    if (!msg || typeof msg.content !== "string" || !msg.content) return null;
+    if (msg.id && waveO.revealedMutedMessageIds[String(msg.id)]) return null;
+    var text = msg.content;
+    var maxChars = typeof maxCharsOverride === "number" ? maxCharsOverride : waveO.wordMuteMaxChars;
+    if (maxChars > 0 && text.length > maxChars) {
+      return "Long message (" + text.length + " chars)";
+    }
+    var maxLines = typeof maxLinesOverride === "number" ? maxLinesOverride : waveO.wordMuteMaxLines;
+    if (maxLines > 0) {
+      var lines = 1;
+      for (var li = 0; li < text.length; li++) {
+        if (text.charCodeAt(li) === 10) {
+          lines++;
+          if (lines > maxLines) return "Long message (" + lines + "+ lines)";
+        }
+      }
+    }
+    var rules = Array.isArray(rulesOverride) ? rulesOverride : waveO.wordMuteRules;
+    if (!rules || !rules.length) return null;
+    var sample = text.length > 4096 ? text.slice(0, 4096) : text;
+    var lower = sample.toLowerCase();
+    for (var ri = 0; ri < rules.length; ri++) {
+      var r = rules[ri];
+      if (!r) continue;
+      if (r.kind === "literal" && r.needle && lower.indexOf(r.needle) >= 0) {
+        return "Muted keyword: " + r.label;
+      }
+      if (r.kind === "regex" && r.re && r.re.test(sample)) {
+        return "Muted rule: " + r.label;
+      }
+    }
+    return null;
+  }
+
+  function recordLastSeen(userId, nowMs) {
+    if (!userId || !isOn("local_activity_trackers")) return false;
+    var uid = String(userId);
+    var ts = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+    var prev = waveO.lastSeenByUser[uid];
+    if (typeof prev === "number" && ts < prev + 15000) {
+      return false;
+    }
+    waveO.lastSeenByUser[uid] = ts;
+    var existingIdx = waveO.lastSeenOrder.indexOf(uid);
+    if (existingIdx >= 0) waveO.lastSeenOrder.splice(existingIdx, 1);
+    waveO.lastSeenOrder.push(uid);
+    while (waveO.lastSeenOrder.length > 500) {
+      var evicted = waveO.lastSeenOrder.shift();
+      if (evicted !== undefined) delete waveO.lastSeenByUser[evicted];
+    }
+    recordHit("local_activity_trackers");
+    return true;
   }
 
   function formatByteSize(bytes) {
@@ -1896,6 +2219,624 @@
     }
   }
 
+  // ==================== Wave V State & Pure-ASCII ES5 Helpers (+12 Features) ====================
+
+  var waveV = {
+    mutedReminder: { active: false, reason: null, channelId: null, updatedAt: 0, pillText: "" },
+    lastMutedSpeakWarnMonoMs: -1,
+    voiceLedger: { totalSeconds: 0, sessionCount: 0, byChannel: Object.create(null), byChannelOrder: [], lastUpdatedAt: 0 },
+    lastCallSummary: null,
+    callSummaryHistory: [],
+    channelQuietModes: Object.create(null),
+    channelQuietOrder: [],
+    latestPinByChannel: Object.create(null),
+    latestPinOrder: [],
+    activeThreadByChannel: Object.create(null),
+    activeThreadOrder: [],
+    clipping: { consecutiveHotFrames: 0, clipCount: 0, lastPeakDb: -60, isClipping: false, lastWarnMonoMs: -1 },
+    channelNotes: Object.create(null),
+    channelNotesOrder: []
+  };
+
+  function resetWaveVClipping() {
+    waveV.clipping.consecutiveHotFrames = 0;
+    waveV.clipping.clipCount = 0;
+    waveV.clipping.lastPeakDb = -60;
+    waveV.clipping.isClipping = false;
+    waveV.clipping.lastWarnMonoMs = -1;
+  }
+
+  function clearWaveVMutedReminder() {
+    waveV.mutedReminder.active = false;
+    waveV.mutedReminder.reason = null;
+    waveV.mutedReminder.channelId = null;
+    waveV.mutedReminder.updatedAt = 0;
+    waveV.mutedReminder.pillText = "";
+  }
+
+  function resetWaveVSessionState() {
+    clearWaveVMutedReminder();
+    waveV.lastMutedSpeakWarnMonoMs = -1;
+    waveV.voiceLedger = { totalSeconds: 0, sessionCount: 0, byChannel: Object.create(null), byChannelOrder: [], lastUpdatedAt: 0 };
+    waveV.lastCallSummary = null;
+    waveV.callSummaryHistory = [];
+    waveV.channelQuietModes = Object.create(null);
+    waveV.channelQuietOrder = [];
+    waveV.latestPinByChannel = Object.create(null);
+    waveV.latestPinOrder = [];
+    waveV.activeThreadByChannel = Object.create(null);
+    waveV.activeThreadOrder = [];
+    resetWaveVClipping();
+  }
+
+  function buildDetailedReactionSummary(reactions, sortMode) {
+    var mode = (sortMode === "super" || sortMode === "standard" || sortMode === "name") ? sortMode : "total";
+    var items = [];
+    var totalCount = 0;
+    var standardCount = 0;
+    var superCount = 0;
+    if (Array.isArray(reactions)) {
+      for (var i = 0; i < reactions.length; i++) {
+        var r = reactions[i];
+        if (!r || typeof r !== "object") continue;
+        var burst = 0;
+        if (r.count_details && typeof r.count_details.burst === "number" && isFinite(r.count_details.burst)) {
+          burst = Math.max(0, Math.floor(r.count_details.burst));
+        } else if (r.countDetails && typeof r.countDetails.burst === "number" && isFinite(r.countDetails.burst)) {
+          burst = Math.max(0, Math.floor(r.countDetails.burst));
+        } else if (typeof r.burst_count === "number" && isFinite(r.burst_count)) {
+          burst = Math.max(0, Math.floor(r.burst_count));
+        } else if (typeof r.burstCount === "number" && isFinite(r.burstCount)) {
+          burst = Math.max(0, Math.floor(r.burstCount));
+        }
+        var rawTotal = (typeof r.count === "number" && isFinite(r.count)) ? Math.max(0, Math.floor(r.count)) : 0;
+        var normal = 0;
+        if (r.count_details && typeof r.count_details.normal === "number" && isFinite(r.count_details.normal)) {
+          normal = Math.max(0, Math.floor(r.count_details.normal));
+        } else if (r.countDetails && typeof r.countDetails.normal === "number" && isFinite(r.countDetails.normal)) {
+          normal = Math.max(0, Math.floor(r.countDetails.normal));
+        } else {
+          normal = Math.max(0, rawTotal - burst);
+        }
+        var itemTotal = Math.max(rawTotal, normal + burst);
+        var eName = (r.emoji && r.emoji.name) ? String(r.emoji.name) : "?";
+        var eId = (r.emoji && r.emoji.id) ? String(r.emoji.id) : "";
+        var eKey = eId ? (eName + ":" + eId) : eName;
+        var reactorList = Array.isArray(r.reactors) ? r.reactors.slice(0, 50) : (Array.isArray(r.users) ? r.users.slice(0, 50) : []);
+        totalCount += itemTotal;
+        standardCount += normal;
+        superCount += burst;
+        items.push({
+          emojiKey: eKey,
+          name: eName,
+          id: eId,
+          total: itemTotal,
+          standard: normal,
+          superCount: burst,
+          me: !!r.me,
+          meBurst: !!(r.me_burst || r.meBurst),
+          reactorCount: reactorList.length,
+          reactors: reactorList
+        });
+      }
+    }
+    items.sort(function (a, b) {
+      if (mode === "super") return (b.superCount - a.superCount) || (b.total - a.total);
+      if (mode === "standard") return (b.standard - a.standard) || (b.total - a.total);
+      if (mode === "name") return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+      return (b.total - a.total) || (b.superCount - a.superCount);
+    });
+    return {
+      totalCount: totalCount,
+      standardCount: standardCount,
+      superCount: superCount,
+      uniqueEmojis: items.length,
+      hasSuperReactions: superCount > 0,
+      sortMode: mode,
+      items: items
+    };
+  }
+
+  function getVoiceChannelParticipantCount(channelId) {
+    if (!channelId) return 0;
+    var chKey = String(channelId);
+    if (typeof getVoiceStatesForChannelFn === "function") {
+      try {
+        var states = getVoiceStatesForChannelFn(chKey);
+        if (Array.isArray(states) && states.length > 0) return states.length;
+        if (states && typeof states === "object") {
+          var sKeys = Object.keys(states);
+          var sc = 0;
+          for (var si = 0; si < sKeys.length; si++) {
+            if (states[sKeys[si]]) sc++;
+          }
+          if (sc > 0) return sc;
+        }
+      } catch (_) {}
+    }
+    var peers = voiceState.peersByChannel[chKey];
+    var cnt = 0;
+    if (peers) {
+      for (var uid in peers) {
+        if (Object.prototype.hasOwnProperty.call(peers, uid) && peers[uid]) cnt++;
+      }
+    }
+    return cnt;
+  }
+
+  function formatVoiceParticipantBadge(channelId, userLimit) {
+    var count = getVoiceChannelParticipantCount(channelId);
+    var lim = (typeof userLimit === "number" && isFinite(userLimit) && userLimit > 0) ? Math.floor(userLimit) : 0;
+    if (lim > 0) return count + "/" + lim + " in voice";
+    return count > 0 ? (count + " in voice") : "Empty";
+  }
+
+  function persistVoiceLedger() {
+    try {
+      var byChCopy = {};
+      for (var i = 0; i < waveV.voiceLedger.byChannelOrder.length; i++) {
+        var k = waveV.voiceLedger.byChannelOrder[i];
+        if (typeof waveV.voiceLedger.byChannel[k] === "number") {
+          byChCopy[k] = waveV.voiceLedger.byChannel[k];
+        }
+      }
+      var payload = JSON.stringify({
+        totalSeconds: waveV.voiceLedger.totalSeconds,
+        sessionCount: waveV.voiceLedger.sessionCount,
+        byChannel: byChCopy,
+        lastUpdatedAt: waveV.voiceLedger.lastUpdatedAt
+      });
+      bridgeCall("kv_set", "voice_ledger", payload);
+      if (G.localStorage && typeof G.localStorage.setItem === "function") {
+        G.localStorage.setItem("zaxor_voice_ledger_v1", payload);
+      }
+    } catch (_) {}
+  }
+
+  function hydrateVoiceLedger(raw) {
+    if (typeof raw !== "string" || !raw) return false;
+    try {
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return false;
+      if (typeof parsed.totalSeconds === "number" && isFinite(parsed.totalSeconds) && parsed.totalSeconds >= 0) {
+        waveV.voiceLedger.totalSeconds = Math.max(waveV.voiceLedger.totalSeconds, Math.floor(parsed.totalSeconds));
+      }
+      if (typeof parsed.sessionCount === "number" && isFinite(parsed.sessionCount) && parsed.sessionCount >= 0) {
+        waveV.voiceLedger.sessionCount = Math.max(waveV.voiceLedger.sessionCount, Math.floor(parsed.sessionCount));
+      }
+      if (parsed.byChannel && typeof parsed.byChannel === "object") {
+        var keys = Object.keys(parsed.byChannel);
+        for (var i = 0; i < keys.length && waveV.voiceLedger.byChannelOrder.length < 64; i++) {
+          var ck = String(keys[i]);
+          var val = parsed.byChannel[ck];
+          if (typeof val === "number" && isFinite(val) && val > 0) {
+            if (!Object.prototype.hasOwnProperty.call(waveV.voiceLedger.byChannel, ck)) {
+              waveV.voiceLedger.byChannelOrder.push(ck);
+            }
+            waveV.voiceLedger.byChannel[ck] = Math.max(waveV.voiceLedger.byChannel[ck] || 0, Math.floor(val));
+          }
+        }
+      }
+      if (typeof parsed.lastUpdatedAt === "number" && isFinite(parsed.lastUpdatedAt)) {
+        waveV.voiceLedger.lastUpdatedAt = Math.max(waveV.voiceLedger.lastUpdatedAt, parsed.lastUpdatedAt);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function loadVoiceLedger() {
+    try {
+      if (G.localStorage && typeof G.localStorage.getItem === "function") {
+        var cached = G.localStorage.getItem("zaxor_voice_ledger_v1");
+        if (cached) hydrateVoiceLedger(cached);
+      }
+    } catch (_) {}
+    bridgeCall("kv_get", "voice_ledger", "", function (raw) {
+      hydrateVoiceLedger(raw);
+    });
+  }
+
+  function recordSelfVoiceSessionSeconds(channelId, durSec) {
+    if (!isOn("cumulative_voice_time_ledger")) return false;
+    var sec = (typeof durSec === "number" && isFinite(durSec)) ? Math.floor(durSec) : 0;
+    if (sec <= 0) return false;
+    waveV.voiceLedger.totalSeconds += sec;
+    waveV.voiceLedger.sessionCount += 1;
+    waveV.voiceLedger.lastUpdatedAt = Date.now();
+    if (channelId) {
+      var ck = String(channelId);
+      if (!Object.prototype.hasOwnProperty.call(waveV.voiceLedger.byChannel, ck)) {
+        waveV.voiceLedger.byChannelOrder.push(ck);
+        while (waveV.voiceLedger.byChannelOrder.length > 64) {
+          var evict = waveV.voiceLedger.byChannelOrder.shift();
+          delete waveV.voiceLedger.byChannel[evict];
+        }
+      }
+      waveV.voiceLedger.byChannel[ck] = (waveV.voiceLedger.byChannel[ck] || 0) + sec;
+    }
+    recordHit("cumulative_voice_time_ledger");
+    persistVoiceLedger();
+    return true;
+  }
+
+  function getVoiceLedgerSnapshot() {
+    if (!isOn("cumulative_voice_time_ledger")) return null;
+    var byCh = {};
+    for (var i = 0; i < waveV.voiceLedger.byChannelOrder.length; i++) {
+      var k = waveV.voiceLedger.byChannelOrder[i];
+      if (typeof waveV.voiceLedger.byChannel[k] === "number") {
+        byCh[k] = waveV.voiceLedger.byChannel[k];
+      }
+    }
+    var tot = waveV.voiceLedger.totalSeconds;
+    return {
+      totalSeconds: tot,
+      totalHours: Math.round((tot / 3600) * 100) / 100,
+      formatted: formatElapsedDuration(tot),
+      sessionCount: waveV.voiceLedger.sessionCount,
+      byChannel: byCh,
+      lastUpdatedAt: waveV.voiceLedger.lastUpdatedAt
+    };
+  }
+
+  function recordPostCallSummary(channelId, durSec, peakCount) {
+    if (!isOn("post_call_voice_summary") || !channelId) return null;
+    var sec = (typeof durSec === "number" && isFinite(durSec)) ? Math.max(0, Math.floor(durSec)) : 0;
+    var peak = (typeof peakCount === "number" && isFinite(peakCount)) ? Math.max(1, Math.floor(peakCount)) : 1;
+    var sumObj = {
+      channelId: String(channelId),
+      durationSec: sec,
+      durationText: formatElapsedDuration(sec),
+      peakParticipants: peak,
+      endedAt: Date.now()
+    };
+    waveV.lastCallSummary = sumObj;
+    waveV.callSummaryHistory.push(sumObj);
+    if (waveV.callSummaryHistory.length > 20) waveV.callSummaryHistory.shift();
+    recordHit("post_call_voice_summary");
+    bridgeCall("toast", "Call summary: " + sumObj.durationText + " | Peak " + peak + " in voice", "");
+    return sumObj;
+  }
+
+  function formatRoleHexColor(colorInt, colorString) {
+    if (typeof colorString === "string" && /^#[0-9a-f]{6}$/i.test(colorString.trim())) {
+      return colorString.trim().toUpperCase();
+    }
+    if (typeof colorInt === "number" && isFinite(colorInt) && colorInt > 0) {
+      var hex = (Math.floor(colorInt) & 0xffffff).toString(16).toUpperCase();
+      while (hex.length < 6) hex = "0" + hex;
+      return "#" + hex;
+    }
+    return "#000000";
+  }
+
+  function buildRoleQuickCopyPayload(role) {
+    var r = (role && typeof role === "object") ? role : {};
+    var id = String(r.id || "");
+    var name = String(r.name || "");
+    var position = (typeof r.position === "number" && isFinite(r.position)) ? Math.floor(r.position) : 0;
+    var hexColor = formatRoleHexColor(r.color, r.colorString);
+    var decoded = decodePermissionBits(r.permissions || "0");
+    var permSummary = (decoded && Array.isArray(decoded.granted) && decoded.granted.length > 0)
+      ? decoded.granted.join(", ")
+      : "None";
+    var fullSummary = name + " | ID: " + id + " | Color: " + hexColor + " | Pos: " + position + " | Perms: " + permSummary;
+    var copyValue = function (val) {
+      if (typeof clipboardSetStringFn === "function") {
+        try { clipboardSetStringFn(val); } catch (_) {}
+      }
+      return val;
+    };
+    return {
+      id: id,
+      name: name,
+      hexColor: hexColor,
+      position: position,
+      permissionsSummary: permSummary,
+      fullSummary: fullSummary,
+      copyId: function () { return copyValue(id); },
+      copyHexColor: function () { return copyValue(hexColor); },
+      copyPermissionsSummary: function () { return copyValue(permSummary); },
+      copyFullSummary: function () { return copyValue(fullSummary); }
+    };
+  }
+
+  function setChannelQuietMode(channelId, mode) {
+    if (!channelId) return null;
+    var key = String(channelId);
+    var norm = typeof mode === "string" ? mode.trim().toLowerCase() : "";
+    var idx = waveV.channelQuietOrder.indexOf(key);
+    if (idx >= 0) waveV.channelQuietOrder.splice(idx, 1);
+    if (norm === "quiet" || norm === "allow") {
+      waveV.channelQuietModes[key] = norm;
+      waveV.channelQuietOrder.push(key);
+      while (waveV.channelQuietOrder.length > 200) {
+        var evict = waveV.channelQuietOrder.shift();
+        delete waveV.channelQuietModes[evict];
+      }
+      return norm;
+    }
+    delete waveV.channelQuietModes[key];
+    return null;
+  }
+
+  function getChannelQuietMode(channelId) {
+    if (!channelId || !isOn("per_channel_quiet_filter")) return null;
+    return waveV.channelQuietModes[String(channelId)] || null;
+  }
+
+  function collapseCardText(raw) {
+    if (typeof raw !== "string") return raw;
+    var single = raw.replace(/[\r\n]+/g, " ").replace(/\s{2,}/g, " ").trim();
+    if (single.length > 72) return single.slice(0, 69) + "...";
+    return single;
+  }
+
+  function compactThreadForumCard(card) {
+    if (!card || typeof card !== "object") return card;
+    var next = Object.assign({}, card);
+    if (typeof next.previewText === "string") next.previewText = collapseCardText(next.previewText);
+    if (typeof next.body === "string") next.body = collapseCardText(next.body);
+    if (next.firstMessage && typeof next.firstMessage === "object" && typeof next.firstMessage.content === "string") {
+      next.firstMessage = setPropSafe(next.firstMessage, "content", collapseCardText(next.firstMessage.content));
+    }
+    next.compactMode = true;
+    next.maxPreviewLines = 1;
+    next.showMediaPreview = false;
+    if (Array.isArray(next.appliedTags) && next.appliedTags.length > 2) {
+      next.appliedTags = next.appliedTags.slice(0, 2);
+    }
+    return next;
+  }
+
+  function recordLatestPin(channelId, messageId, guildId) {
+    if (!channelId || !messageId) return false;
+    var chKey = String(channelId);
+    var idx = waveV.latestPinOrder.indexOf(chKey);
+    if (idx >= 0) waveV.latestPinOrder.splice(idx, 1);
+    waveV.latestPinByChannel[chKey] = {
+      messageId: String(messageId),
+      guildId: guildId ? String(guildId) : "@me",
+      updatedAt: Date.now()
+    };
+    waveV.latestPinOrder.push(chKey);
+    while (waveV.latestPinOrder.length > 128) {
+      var evict = waveV.latestPinOrder.shift();
+      delete waveV.latestPinByChannel[evict];
+    }
+    return true;
+  }
+
+  function recordActiveThread(parentChannelId, threadId, name, guildId) {
+    if (!parentChannelId || !threadId) return false;
+    var pKey = String(parentChannelId);
+    var idx = waveV.activeThreadOrder.indexOf(pKey);
+    if (idx >= 0) waveV.activeThreadOrder.splice(idx, 1);
+    waveV.activeThreadByChannel[pKey] = {
+      threadId: String(threadId),
+      name: String(name || "Active Thread"),
+      guildId: guildId ? String(guildId) : "@me",
+      updatedAt: Date.now()
+    };
+    waveV.activeThreadOrder.push(pKey);
+    while (waveV.activeThreadOrder.length > 128) {
+      var evict = waveV.activeThreadOrder.shift();
+      delete waveV.activeThreadByChannel[evict];
+    }
+    return true;
+  }
+
+  function removeActiveThread(parentChannelId, threadId) {
+    if (!parentChannelId) return;
+    var pKey = String(parentChannelId);
+    var cur = waveV.activeThreadByChannel[pKey];
+    if (cur && (!threadId || cur.threadId === String(threadId))) {
+      delete waveV.activeThreadByChannel[pKey];
+      var idx = waveV.activeThreadOrder.indexOf(pKey);
+      if (idx >= 0) waveV.activeThreadOrder.splice(idx, 1);
+    }
+  }
+
+  function getQuickJumpTargets(channel) {
+    if (!isOn("quick_pin_thread_jump_bar") || !channel || !channel.id) return [];
+    var chId = String(channel.id);
+    var guildSeg = channel.guild_id ? String(channel.guild_id) : (channel.guildId ? String(channel.guildId) : "@me");
+    var targets = [];
+    var pinInfo = waveV.latestPinByChannel[chId];
+    if (pinInfo && pinInfo.messageId) {
+      (function (pinPath, pinMid) {
+        targets.push({
+          id: "zaxor_jump_latest_pin",
+          label: "Jump to Latest Pin",
+          targetId: pinMid,
+          path: pinPath,
+          onPress: function () {
+            if (waveO.actions.NavigationUtils && typeof waveO.actions.NavigationUtils.transitionTo === "function") {
+              return waveO.actions.NavigationUtils.transitionTo(pinPath);
+            }
+            return pinPath;
+          }
+        });
+      })("/channels/" + (guildSeg || pinInfo.guildId || "@me") + "/" + chId + "/" + pinInfo.messageId, pinInfo.messageId);
+    }
+    var thInfo = waveV.activeThreadByChannel[chId];
+    if (thInfo && thInfo.threadId) {
+      (function (thPath, thId, thName) {
+        targets.push({
+          id: "zaxor_jump_active_thread",
+          label: "Jump to Thread: " + thName,
+          targetId: thId,
+          path: thPath,
+          onPress: function () {
+            if (waveO.actions.NavigationUtils && typeof waveO.actions.NavigationUtils.transitionTo === "function") {
+              return waveO.actions.NavigationUtils.transitionTo(thPath);
+            }
+            return thPath;
+          }
+        });
+      })("/channels/" + (guildSeg || thInfo.guildId || "@me") + "/" + thInfo.threadId, thInfo.threadId, thInfo.name);
+    }
+    return targets;
+  }
+
+  function ingestLocalAudioSample(level, nowMono) {
+    if (!isOn("voice_audio_clipping_guard")) {
+      return {
+        active: false,
+        isClipping: false,
+        clipCount: waveV.clipping.clipCount,
+        peakDb: waveV.clipping.lastPeakDb,
+        warningBadge: ""
+      };
+    }
+    if (typeof level !== "number" || !isFinite(level)) {
+      return {
+        active: true,
+        isClipping: waveV.clipping.isClipping,
+        clipCount: waveV.clipping.clipCount,
+        peakDb: waveV.clipping.lastPeakDb,
+        warningBadge: waveV.clipping.isClipping ? "CLIP" : ""
+      };
+    }
+    var db = level <= 0 ? level : (20 * Math.log(Math.min(level, 2.0)) / Math.LN10);
+    var isHot = level <= 0 ? (db >= -1.5) : (level >= 0.95);
+    waveV.clipping.lastPeakDb = Math.round(db * 10) / 10;
+    if (isHot) {
+      waveV.clipping.consecutiveHotFrames += 1;
+      if (waveV.clipping.consecutiveHotFrames >= 3) {
+        waveV.clipping.isClipping = true;
+        waveV.clipping.clipCount += 1;
+        recordHit("voice_audio_clipping_guard");
+        var nowM = typeof nowMono === "number" ? nowMono : monoNowMs();
+        if (waveV.clipping.lastWarnMonoMs < 0 || (nowM - waveV.clipping.lastWarnMonoMs >= 8000)) {
+          waveV.clipping.lastWarnMonoMs = nowM;
+          bridgeCall("toast", "Mic clipping detected - lower input gain", "");
+        }
+      }
+    } else {
+      waveV.clipping.consecutiveHotFrames = 0;
+      waveV.clipping.isClipping = false;
+    }
+    return {
+      active: true,
+      isClipping: waveV.clipping.isClipping,
+      clipCount: waveV.clipping.clipCount,
+      peakDb: waveV.clipping.lastPeakDb,
+      warningBadge: waveV.clipping.isClipping ? "CLIP" : ""
+    };
+  }
+
+  function persistChannelNotes() {
+    try {
+      var notesCopy = {};
+      for (var i = 0; i < waveV.channelNotesOrder.length; i++) {
+        var k = waveV.channelNotesOrder[i];
+        if (typeof waveV.channelNotes[k] === "string") {
+          notesCopy[k] = waveV.channelNotes[k];
+        }
+      }
+      var payload = JSON.stringify({ order: waveV.channelNotesOrder.slice(), notes: notesCopy });
+      bridgeCall("kv_set", "channel_notes", payload);
+      if (G.localStorage && typeof G.localStorage.setItem === "function") {
+        G.localStorage.setItem("zaxor_channel_notes_v1", payload);
+      }
+    } catch (_) {}
+  }
+
+  function hydrateChannelNotes(raw) {
+    if (typeof raw !== "string" || !raw) return false;
+    try {
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || !parsed.notes || typeof parsed.notes !== "object") return false;
+      var order = Array.isArray(parsed.order) ? parsed.order : Object.keys(parsed.notes);
+      for (var i = 0; i < order.length; i++) {
+        var k = String(order[i]);
+        var v = parsed.notes[k];
+        if (typeof v === "string" && v.trim()) {
+          var existingIdx = waveV.channelNotesOrder.indexOf(k);
+          if (existingIdx >= 0) waveV.channelNotesOrder.splice(existingIdx, 1);
+          waveV.channelNotes[k] = v.trim().slice(0, 500);
+          waveV.channelNotesOrder.push(k);
+          while (waveV.channelNotesOrder.length > 200) {
+            var evict = waveV.channelNotesOrder.shift();
+            delete waveV.channelNotes[evict];
+          }
+        }
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function loadChannelNotes() {
+    try {
+      if (G.localStorage && typeof G.localStorage.getItem === "function") {
+        var cached = G.localStorage.getItem("zaxor_channel_notes_v1");
+        if (cached) hydrateChannelNotes(cached);
+      }
+    } catch (_) {}
+    bridgeCall("kv_get", "channel_notes", "", function (raw) {
+      hydrateChannelNotes(raw);
+    });
+  }
+
+  function setChannelNote(entityId, text) {
+    if (!isOn("offline_channel_notes") || !entityId) return false;
+    var key = String(entityId);
+    var clean = typeof text === "string" ? text.trim().slice(0, 500) : "";
+    var idx = waveV.channelNotesOrder.indexOf(key);
+    if (idx >= 0) waveV.channelNotesOrder.splice(idx, 1);
+    if (!clean) {
+      delete waveV.channelNotes[key];
+      persistChannelNotes();
+      return true;
+    }
+    waveV.channelNotes[key] = clean;
+    waveV.channelNotesOrder.push(key);
+    while (waveV.channelNotesOrder.length > 200) {
+      var evict = waveV.channelNotesOrder.shift();
+      delete waveV.channelNotes[evict];
+    }
+    recordHit("offline_channel_notes");
+    persistChannelNotes();
+    return true;
+  }
+
+  function getChannelNote(entityId) {
+    if (!isOn("offline_channel_notes") || !entityId) return "";
+    var key = String(entityId);
+    var val = waveV.channelNotes[key];
+    if (typeof val === "string" && val.length > 0) {
+      var idx = waveV.channelNotesOrder.indexOf(key);
+      if (idx >= 0) {
+        waveV.channelNotesOrder.splice(idx, 1);
+        waveV.channelNotesOrder.push(key);
+      }
+      return val;
+    }
+    return "";
+  }
+
+  function stripMemberRowClutter(row) {
+    if (!row || typeof row !== "object") return row;
+    var next = Object.assign({}, row);
+    next.activities = [];
+    next.activityText = null;
+    next.subtext = null;
+    next.customStatus = null;
+    next.statusText = null;
+    next.avatarDecoration = null;
+    next.nameplate = null;
+    next.compactRow = true;
+    next.rowHeight = (typeof row.rowHeight === "number" && isFinite(row.rowHeight) && row.rowHeight > 0)
+      ? Math.min(row.rowHeight, 40)
+      : 40;
+    return next;
+  }
+
   function patchExportObject(exp, modId) {
     if (!exp || (typeof exp !== "object" && typeof exp !== "function")) return;
 
@@ -1914,7 +2855,9 @@
                 voiceState.joinedAt = 0;
                 voiceState.joinedMonoMs = 0;
                 voiceState.mutedChannelId = null;
+                voiceState.selfMute = false;
                 voiceState.selfDeaf = false;
+                voiceState.peakParticipants = 0;
                 voiceState.peersByChannel = Object.create(null);
                 connectionOpenMonoMs = -1;
                 lastAutoMuteMonoMs = -1;
@@ -1928,7 +2871,12 @@
                 waveO.pendingWallConfirm = { channelId: null, content: null, atMonoMs: -1 };
                 waveO.pendingPiiConfirm = { channelId: null, content: null, atMonoMs: -1 };
                 waveO.pendingLeaveGroupConfirm = { channelId: null, atMonoMs: -1 };
+                waveO.pendingClipTokenConfirm = { hash: null, len: 0, atMonoMs: -1 };
+                waveO.channelMuteUntil = Object.create(null);
                 waveO.lastSeenByUser = Object.create(null);
+                waveO.lastSeenOrder = [];
+                waveO.revealedMutedMessageIds = Object.create(null);
+                waveO.revealedMutedOrder = [];
                 waveO.goLiveSessions = Object.create(null);
                 waveO.voiceJoinLeaveLog = [];
                 waveO.lateCallNotified = false;
@@ -1954,6 +2902,7 @@
                 bridgeCall("voice_state", "0", "");
                 clearVoiceTimer();
                 clearVoiceAutoLeaveTimers();
+                resetWaveVSessionState();
               } else if (t === "CONNECTION_OPEN" && action.user && action.user.id) {
                 voiceState.selfUserId = action.user.id;
                 connectionOpenMonoMs = monoNowMs();
@@ -1968,6 +2917,8 @@
                   }
                 }
                 refreshConfig();
+                if (isOn("cumulative_voice_time_ledger")) loadVoiceLedger();
+                if (isOn("offline_channel_notes")) loadChannelNotes();
                 if (isOn("collapse_folders_on_launch") && typeof collapseFoldersFn === "function") {
                   try {
                     collapseFoldersFn();
@@ -1992,15 +2943,34 @@
               } else if (t === "CHANNEL_SELECT" && action.channelId) {
                 recordRecentChannel(action.channelId);
                 waveO.liveDraftLength = 0;
+                if (isOn("scrollable_expanded_bar") && waveO.composerExpanded) {
+                  waveO.composerExpanded = false;
+                  recordHit("scrollable_expanded_bar");
+                }
+              } else if (t === "RTC_CONNECTION_PING") {
+                if (typeof action.lastPing === "number" && isFinite(action.lastPing)) {
+                  waveO.voiceLastPingMs = action.lastPing;
+                }
+                if (typeof action.packetLoss === "number" && isFinite(action.packetLoss)) {
+                  waveO.voicePacketLossPct = action.packetLoss;
+                }
+                if (isOn("voice_bitrate_health_hud")) recordHit("voice_bitrate_health_hud");
               } else if (t === "PRESENCE_UPDATE" && action.user && action.user.id) {
                 var pUid = String(action.user.id);
-                if (isOn("local_activity_trackers")) {
-                  waveO.lastSeenByUser[pUid] = Date.now();
-                  recordHit("local_activity_trackers");
+                if (action.status === "online" || action.status === "idle" || action.status === "dnd") {
+                  recordLastSeen(pUid);
                 }
                 if (isOn("user_activity_notifs") && waveO.watchlistUserIds[pUid] && action.status === "online") {
                   recordHit("user_activity_notifs");
                   bridgeCall("toast", (action.user.username || pUid) + " is now online", "");
+                }
+              } else if (t === "PRESENCE_UPDATES" && Array.isArray(action.updates)) {
+                var nowBatch = Date.now();
+                for (var pi = 0; pi < action.updates.length; pi++) {
+                  var pu = action.updates[pi];
+                  if (!pu || !pu.user || !pu.user.id) continue;
+                  if (pu.status !== "online" && pu.status !== "idle" && pu.status !== "dnd") continue;
+                  recordLastSeen(pu.user.id, nowBatch);
                 }
               } else if (t === "MESSAGE_REACTION_ADD" && action.userId && action.userId === voiceState.selfUserId) {
                 if (isOn("local_milestones_social")) {
@@ -2016,6 +2986,8 @@
                   }
                   if (isOn("live_voice_call_timer")) recordHit("live_voice_call_timer");
                 } else if (action.state === "DISCONNECTED") {
+                  waveO.voiceLastPingMs = -1;
+                  waveO.voicePacketLossPct = 0;
                   bridgeCall("voice_state", "0", "");
                   if (isOn("call_haptic_vibration")) {
                     recordHit("call_haptic_vibration");
@@ -2058,8 +3030,8 @@
                   }
                 }
               } else if (t === "TYPING_START") {
-                if (action.userId && isOn("local_activity_trackers")) {
-                  waveO.lastSeenByUser[String(action.userId)] = Date.now();
+                if (action.userId) {
+                  recordLastSeen(action.userId);
                 }
                 if (action.userId && isOn("user_activity_notifs") && waveO.watchlistUserIds[String(action.userId)]) {
                   recordHit("user_activity_notifs");
@@ -2081,9 +3053,13 @@
                 }
                 var updatedMsg = action.message;
                 try {
+                  if (isOn("quick_pin_thread_jump_bar") && updatedMsg && updatedMsg.pinned === true && updatedMsg.id && updatedMsg.channel_id) {
+                    recordLatestPin(updatedMsg.channel_id, updatedMsg.id, updatedMsg.guild_id);
+                    recordHit("quick_pin_thread_jump_bar");
+                  }
                   if (updatedMsg && updatedMsg.author && updatedMsg.author.id) {
                     var aUid = String(updatedMsg.author.id);
-                    if (isOn("local_activity_trackers")) waveO.lastSeenByUser[aUid] = Date.now();
+                    recordLastSeen(aUid);
                     if (t === "MESSAGE_CREATE" && isOn("local_milestones_social") && aUid === voiceState.selfUserId) {
                       waveO.milestones.messagesSent++;
                       recordHit("local_milestones_social");
@@ -2189,6 +3165,7 @@
                   if (vs.channelId) {
                     if (!voiceState.peersByChannel[vs.channelId]) voiceState.peersByChannel[vs.channelId] = Object.create(null);
                     voiceState.peersByChannel[vs.channelId][vs.userId] = true;
+                    recordLastSeen(vs.userId);
                   }
                   if (!voiceState.selfUserId || vs.userId !== voiceState.selfUserId) {
                     if (voiceState.channelId) {
@@ -2204,6 +3181,10 @@
                         if (waveO.voiceJoinLeaveLog.length > 100) waveO.voiceJoinLeaveLog.shift();
                         recordHit("voice_join_leave_alerts");
                         bridgeCall("toast", "User left voice channel", "");
+                      }
+                      if (peerJoinedOurCh) {
+                        var liveCount = getVoiceChannelParticipantCount(voiceState.channelId);
+                        if (liveCount > voiceState.peakParticipants) voiceState.peakParticipants = liveCount;
                       }
                       if (peerJoinedOurCh && countOtherVoicePeers(voiceState.channelId) === 1 && isOn("call_haptic_vibration")) {
                         recordHit("call_haptic_vibration");
@@ -2221,10 +3202,18 @@
                     continue;
                   }
                   if (!vs.channelId) {
+                    var prevSelfCh = voiceState.channelId;
+                    var prevPeak = voiceState.peakParticipants;
                     if (voiceState.joinedMonoMs > 0) {
                       var callDurSec = Math.max(0, Math.floor((monoNowMs() - voiceState.joinedMonoMs) / 1000));
                       waveO.voiceSessionTotalSec += callDurSec;
                       if (isOn("local_milestones_social")) waveO.milestones.voiceSeconds += callDurSec;
+                      if (isOn("cumulative_voice_time_ledger") && prevSelfCh) {
+                        recordSelfVoiceSessionSeconds(prevSelfCh, callDurSec);
+                      }
+                      if (isOn("post_call_voice_summary") && prevSelfCh) {
+                        recordPostCallSummary(prevSelfCh, callDurSec, prevPeak);
+                      }
                       if (isOn("voice_call_wellness") && callDurSec >= 5) {
                         recordHit("voice_call_wellness");
                         bridgeCall("toast", "Call ended (" + formatElapsedDuration(callDurSec) + " | Session " + formatElapsedDuration(waveO.voiceSessionTotalSec) + ")", "");
@@ -2234,19 +3223,39 @@
                     voiceState.joinedAt = 0;
                     voiceState.joinedMonoMs = 0;
                     voiceState.mutedChannelId = null;
+                    voiceState.selfMute = false;
                     voiceState.selfDeaf = false;
+                    voiceState.peakParticipants = 0;
                     waveO.lateCallNotified = false;
+                    clearWaveVMutedReminder();
+                    resetWaveVClipping();
                     bridgeCall("voice_state", "0", "");
                     clearVoiceTimer();
                     clearVoiceAutoLeaveTimers();
                   } else {
                     var changedCh = vs.sessionId && voiceState.channelId !== vs.channelId;
+                    var hasMuteField = typeof vs.selfMute === "boolean" || typeof vs.mute === "boolean";
+                    if (hasMuteField) {
+                      voiceState.selfMute = !!(vs.selfMute || vs.mute);
+                    }
                     if (changedCh) {
                       voiceState.channelId = vs.channelId;
                       voiceState.joinedAt = Date.now();
                       voiceState.joinedMonoMs = monoNowMs();
+                      voiceState.peakParticipants = Math.max(1, getVoiceChannelParticipantCount(vs.channelId));
                       bridgeCall("voice_state", "1", "");
                       clearVoiceAutoLeaveTimers();
+                      if (isOn("muted_voice_join_reminder") && voiceState.selfMute) {
+                        waveV.mutedReminder.active = true;
+                        waveV.mutedReminder.reason = "joined_muted";
+                        waveV.mutedReminder.channelId = String(vs.channelId);
+                        waveV.mutedReminder.updatedAt = Date.now();
+                        waveV.mutedReminder.pillText = "Mic muted on join";
+                        recordHit("muted_voice_join_reminder");
+                        bridgeCall("toast", "Joined voice with mic muted", "");
+                      } else if (!voiceState.selfMute) {
+                        clearWaveVMutedReminder();
+                      }
                       if (isOn("voice_call_wellness")) {
                         var hr = new Date().getHours();
                         if (hr >= 0 && hr < 5 && !waveO.lateCallNotified) {
@@ -2267,7 +3276,11 @@
                           recordHit("auto_mute_voice_join");
                         } catch (_) {}
                       }
+                    } else if (hasMuteField && !voiceState.selfMute) {
+                      clearWaveVMutedReminder();
                     }
+                    var curTotalSelf = getVoiceChannelParticipantCount(vs.channelId);
+                    if (curTotalSelf > voiceState.peakParticipants) voiceState.peakParticipants = curTotalSelf;
                     var isDeafNow = !!(vs.selfDeaf || vs.deaf);
                     if (isDeafNow && !voiceState.selfDeaf) {
                       voiceState.selfDeaf = true;
@@ -2281,6 +3294,45 @@
                     }
                   }
                 }
+              } else if (t === "SPEAKING" || t === "AUDIO_SET_LOCAL_SPEAKING" || t === "VOICE_SPEAKING_WHILE_MUTED") {
+                var isSelfSpk = !action.userId || (voiceState.selfUserId && action.userId === voiceState.selfUserId);
+                var spkActive = t === "VOICE_SPEAKING_WHILE_MUTED" || action.speaking === true || action.speaking === 1 ||
+                  (typeof action.speakingFlags === "number" && action.speakingFlags > 0);
+                if (isSelfSpk && spkActive && voiceState.channelId && voiceState.selfMute && isOn("muted_voice_join_reminder")) {
+                  var nowSpk = monoNowMs();
+                  if (waveV.lastMutedSpeakWarnMonoMs < 0 || (nowSpk - waveV.lastMutedSpeakWarnMonoMs >= 5000)) {
+                    waveV.lastMutedSpeakWarnMonoMs = nowSpk;
+                    waveV.mutedReminder.active = true;
+                    waveV.mutedReminder.reason = "speaking_while_muted";
+                    waveV.mutedReminder.channelId = String(voiceState.channelId);
+                    waveV.mutedReminder.updatedAt = Date.now();
+                    waveV.mutedReminder.pillText = "You are muted";
+                    recordHit("muted_voice_join_reminder");
+                    bridgeCall("toast", "Reminder: your microphone is muted", "");
+                  }
+                }
+              } else if (t === "AUDIO_INPUT_LEVEL" || t === "VOICE_AUDIO_LEVEL" || t === "LOCAL_AUDIO_LEVEL") {
+                if (isOn("voice_audio_clipping_guard") && typeof action.level === "number") {
+                  ingestLocalAudioSample(action.level);
+                }
+              } else if (t === "CHANNEL_PINS_UPDATE" && action.channelId) {
+                var pinMsgId = action.lastPinMessageId || action.messageId;
+                if (isOn("quick_pin_thread_jump_bar") && pinMsgId) {
+                  recordLatestPin(action.channelId, pinMsgId, action.guildId);
+                  recordHit("quick_pin_thread_jump_bar");
+                }
+              } else if ((t === "THREAD_CREATE" || t === "THREAD_UPDATE") && action.channel && action.channel.id && action.channel.parent_id) {
+                if (isOn("quick_pin_thread_jump_bar")) {
+                  var thMeta = action.channel.thread_metadata || action.channel.threadMetadata;
+                  if (thMeta && thMeta.archived === true) {
+                    removeActiveThread(action.channel.parent_id, action.channel.id);
+                  } else {
+                    recordActiveThread(action.channel.parent_id, action.channel.id, action.channel.name || "Active Thread", action.channel.guild_id);
+                  }
+                  recordHit("quick_pin_thread_jump_bar");
+                }
+              } else if (t === "THREAD_DELETE" && action.channel && action.channel.id && action.channel.parent_id) {
+                removeActiveThread(action.channel.parent_id, action.channel.id);
               } else if (t === "CALL_IDLE_TIMEOUT" && isOn("prevent_afk_disconnect")) {
                 recordHit("prevent_afk_disconnect");
                 return;
@@ -2484,6 +3536,11 @@
           try {
             if (message && typeof message.content === "string") {
               var nextContent = applyOutgoingTransforms(message.content, true);
+              if (isOn("clipboard_token_leak_shield") && hasDiscordTokenLeak(nextContent)) {
+                recordHit("clipboard_token_leak_shield");
+                bridgeCall("toast", "Discord token/webhook blocked in edit", "");
+                return Promise.resolve();
+              }
               if (isOn("send_safety_guard")) {
                 var editRisk = hasSecretRisk(nextContent);
                 if (editRisk) {
@@ -2512,7 +3569,62 @@
             if (message && typeof message.content === "string") {
               var nowMono = monoNowMs();
               var rawContent = message.content;
+              if (isOn("channel_mute_timer_presets") && channelId) {
+                var muteCmd = /^\/x0r-mute(?:\s+(15m|1h|8h|tomorrow|off|clear))?$/i.exec(rawContent.trim());
+                if (muteCmd) {
+                  var preset = (muteCmd[1] || "1h").toLowerCase();
+                  if (preset === "off" || preset === "clear") {
+                    muteChannelTemporarily(channelId, null);
+                    bridgeCall("toast", "Channel temporary mute cleared", "");
+                  } else {
+                    muteChannelTemporarily(channelId, preset);
+                    bridgeCall("toast", "Channel muted (" + preset + ")", "");
+                  }
+                  recordHit("channel_mute_timer_presets");
+                  return Promise.resolve();
+                }
+              }
+              if (isOn("per_channel_quiet_filter") && channelId) {
+                var quietCmd = /^\/x0r-quiet(?:\s+(quiet|on|allow|off|clear|default))?$/i.exec(rawContent.trim());
+                if (quietCmd) {
+                  var qArg = (quietCmd[1] || "quiet").toLowerCase();
+                  if (qArg === "off" || qArg === "clear" || qArg === "default") {
+                    setChannelQuietMode(channelId, null);
+                    bridgeCall("toast", "Channel quiet filter cleared", "");
+                  } else if (qArg === "allow") {
+                    setChannelQuietMode(channelId, "allow");
+                    bridgeCall("toast", "Channel set to priority allow", "");
+                  } else {
+                    setChannelQuietMode(channelId, "quiet");
+                    bridgeCall("toast", "Channel set to local quiet", "");
+                  }
+                  recordHit("per_channel_quiet_filter");
+                  return Promise.resolve();
+                }
+              }
+              if (isOn("offline_channel_notes") && channelId) {
+                var noteCmd = /^\/x0r-note(?:\s+([\s\S]+))?$/i.exec(rawContent.trim());
+                if (noteCmd) {
+                  var noteBody = noteCmd[1] ? noteCmd[1].trim() : "";
+                  if (!noteBody) {
+                    var existingNote = getChannelNote(channelId);
+                    bridgeCall("toast", existingNote ? ("Note: " + existingNote) : "No local note for this channel", "");
+                  } else if (noteBody.toLowerCase() === "clear" || noteBody.toLowerCase() === "delete") {
+                    setChannelNote(channelId, "");
+                    bridgeCall("toast", "Local channel note cleared", "");
+                  } else {
+                    setChannelNote(channelId, noteBody);
+                    bridgeCall("toast", "Local channel note saved", "");
+                  }
+                  return Promise.resolve();
+                }
+              }
               var content = applyOutgoingTransforms(rawContent, false);
+              if (isOn("clipboard_token_leak_shield") && hasDiscordTokenLeak(content)) {
+                recordHit("clipboard_token_leak_shield");
+                bridgeCall("toast", "Discord token/webhook blocked before send", "");
+                return Promise.resolve();
+              }
               if (isOn("send_safety_guard")) {
                 var risk = hasSecretRisk(content);
                 if (risk) {
@@ -2809,6 +3921,19 @@
       }
       safeWrap(exp, "setString", function (origSetStr) {
         return function (val) {
+          if (isOn("clipboard_token_leak_shield") && typeof val === "string" && hasDiscordTokenLeak(val)) {
+            var nowClip = monoNowMs();
+            var valHash = fnv1aTokenHash(val);
+            var pc = waveO.pendingClipTokenConfirm;
+            if (pc.hash === valHash && pc.len === val.length && pc.atMonoMs >= 0 && (nowClip - pc.atMonoMs <= 4000)) {
+              waveO.pendingClipTokenConfirm = { hash: null, len: 0, atMonoMs: -1 };
+            } else {
+              waveO.pendingClipTokenConfirm = { hash: valHash, len: val.length, atMonoMs: nowClip };
+              recordHit("clipboard_token_leak_shield");
+              bridgeCall("toast", "Discord token/webhook copy blocked: tap again within 4s to confirm", "");
+              return;
+            }
+          }
           if (isOn("clean_copied_links") && typeof val === "string" && val.indexOf("http") >= 0) {
             var cleaned = cleanTextUrls(val);
             if (cleaned !== val) {
@@ -2938,6 +4063,18 @@
     if (typeof exp.copyMessageText === "function") {
       safeWrap(exp, "copyMessageText", function (origCopy) {
         return function (msg) {
+          if (isOn("markdown_table_copy_export") && msg && typeof msg === "object" && typeof msg.content === "string"
+              && (msg.exportTableAsCsv === true || msg.content.trim().charAt(0) === "|")) {
+            var csvOut = markdownTableToCsv(msg.content);
+            if (csvOut) {
+              recordHit("markdown_table_copy_export");
+              if (typeof clipboardSetStringFn === "function") {
+                try { clipboardSetStringFn(csvOut); } catch (_) {}
+                return csvOut;
+              }
+              return origCopy.call(this, setPropSafe(msg, "content", csvOut));
+            }
+          }
           if (isOn("copy_with_metadata") && msg && typeof msg === "object") {
             var formatted = formatMessageWithMeta(msg);
             if (formatted !== null) {
@@ -3058,6 +4195,17 @@
     if (typeof exp.saveDraft === "function" && typeof exp.clearDraft === "function" && !waveO.actions.DraftActionCreators) {
       waveO.actions.DraftActionCreators = exp;
     }
+    if (typeof exp.readFile === "function" && typeof exp.fileExists === "function") {
+      safeWrap(exp, "readFile", function (origRf) {
+        return function (filePath, encoding) {
+          if (isOn("persistent_drafts_safe_io")) {
+            recordHit("persistent_drafts_safe_io");
+            return safeReadDraftFile({ fileExists: exp.fileExists.bind(exp), readFile: origRf.bind(this) }, filePath, encoding);
+          }
+          return origRf.apply(this, arguments);
+        };
+      });
+    }
     if (typeof exp.updateVoiceChannelStatus === "function" && !waveO.actions.VoiceStatusActions) {
       waveO.actions.VoiceStatusActions = exp;
     }
@@ -3068,12 +4216,37 @@
       waveO.stores.Colors = exp;
     }
 
+    // Capture AdCreativeType.NO_FILL dynamically so useMobileQuestDock NEVER returns null (Issue #26)
+    var adCreativeEnum = null;
+    try {
+      if (exp.AdCreativeType && typeof exp.AdCreativeType === "object" && exp.AdCreativeType.NO_FILL !== undefined) {
+        adCreativeEnum = exp.AdCreativeType;
+      } else if (exp.NO_FILL !== undefined && (exp.QUEST !== undefined || exp.QUEST_HOME_HERO !== undefined || exp.BOUNTY !== undefined)) {
+        adCreativeEnum = exp;
+      }
+      if (adCreativeEnum && waveO.adCreativeNoFill !== adCreativeEnum.NO_FILL) {
+        waveO.adCreativeNoFill = adCreativeEnum.NO_FILL;
+        waveO.noFillCreativeSingleton = Object.freeze({ type: adCreativeEnum.NO_FILL });
+      }
+    } catch (_) {}
+
     // O2. Hardened 355/356 Quest Dock hooks (React Rules-of-Hooks safe: always invoke origHook first!)
+    // Issue #26: QuestDockWithVisibilityContext & useIsMobileQuestDockRenderedBase unconditionally read creative.type.
+    // Never return null; return a stable memoized { type: AdCreativeType.NO_FILL } sentinel (or stock non-null object).
     if (typeof exp.useMobileQuestDock === "function") {
       safeWrap(exp, "useMobileQuestDock", function (origQd) {
         return function () {
           var res = origQd.apply(this, arguments);
-          if (isOn("hide_quest_banner")) { recordHit("hide_quest_banner"); return null; }
+          if (isOn("hide_quest_banner")) {
+            recordHit("hide_quest_banner");
+            if (waveO.adCreativeNoFill !== undefined) {
+              return waveO.noFillCreativeSingleton;
+            }
+            if (res && typeof res === "object" && res.type !== undefined) {
+              return res;
+            }
+            return waveO.noFillCreativeSingleton;
+          }
           return res;
         };
       });
@@ -3087,7 +4260,7 @@
         };
       });
     }
-    var questBoolFns = ["useIsMobileQuestDockRendered", "useIsMobileQuestDockVisibleToUser"];
+    var questBoolFns = ["useIsMobileQuestDockRendered", "useIsMobileQuestDockRenderedBase", "useIsMobileQuestDockVisibleToUser"];
     for (var qb = 0; qb < questBoolFns.length; qb++) {
       if (typeof exp[questBoolFns[qb]] === "function") {
         safeWrap(exp, questBoolFns[qb], function (origQb) {
@@ -3227,7 +4400,8 @@
           if (!Array.isArray(res)) return res;
           var dropBlocked = isOn("hide_blocked_messages");
           var dropLocal = isOn("hide_single_message_local") && Object.keys(waveO.hiddenMessageIds).length > 0;
-          if (!dropBlocked && !dropLocal) return res;
+          var dropWordMute = isOn("mute_keywords_long_messages") && waveO.wordMuteMode === "hide";
+          if (!dropBlocked && !dropLocal && !dropWordMute) return res;
           var out = [];
           var dropped = false;
           for (var si = 0; si < res.length; si++) {
@@ -3239,6 +4413,11 @@
             }
             if (dropLocal && row && row.content && row.content.id && waveO.hiddenMessageIds[String(row.content.id)]) {
               recordHit("hide_single_message_local");
+              dropped = true;
+              continue;
+            }
+            if (dropWordMute && row && row.content && matchWordMuteReason(row.content)) {
+              recordHit("mute_keywords_long_messages");
               dropped = true;
               continue;
             }
@@ -3276,6 +4455,22 @@
     if (typeof exp.shouldNotify === "function") {
       safeWrap(exp, "shouldNotify", function (origSn) {
         return function (msg, chId, isDnd) {
+          var notifChId = chId || (msg && msg.channel_id);
+          if (isOn("per_channel_quiet_filter") && notifChId) {
+            var qMode = waveV.channelQuietModes[String(notifChId)];
+            if (qMode === "quiet") {
+              recordHit("per_channel_quiet_filter");
+              return false;
+            }
+            if (qMode === "allow") {
+              recordHit("per_channel_quiet_filter");
+              return true;
+            }
+          }
+          if (isOn("channel_mute_timer_presets") && isChannelLocallyMutedNow(notifChId)) {
+            recordHit("channel_mute_timer_presets");
+            return false;
+          }
           if (isVoiceMutedQuietNow()) {
             recordHit(voiceState.channelId ? "quiet_call_notifications" : "scheduled_quiet_hours");
             return false;
@@ -3370,7 +4565,7 @@
             var res = origCl.apply(this, arguments);
             if (isOn("landscape_fullscreen_chat") && dims && dims.width > dims.height && dims.height < 600) {
               recordHit("landscape_fullscreen_chat");
-              return (res && typeof res === "object") ? setPropSafe(res, "showSidePanels", false) : "fullscreen";
+              return (res && typeof res === "object") ? setPropSafe(res, "showSidePanels", false) : res;
             }
             return res;
           };
@@ -3561,6 +4756,18 @@
       safeWrap(exp, "useTypingText", function (origUt) {
         return function (users) {
           var origText = origUt.apply(this, arguments);
+          if (isOn("typing_avatars_cldr_cap") && Array.isArray(users) && users.length > 0) {
+            recordHit("typing_avatars_cldr_cap");
+            var cap = normalizeTypingAvatarsCap(waveO.typingAvatarsMax);
+            var limit = cap === 0 ? users.length : Math.min(users.length, cap);
+            var tNames = [];
+            for (var tci = 0; tci < limit; tci++) {
+              tNames.push(typeof users[tci] === "string" ? users[tci] : (users[tci].globalName || users[tci].username || "User"));
+            }
+            var extra = users.length - limit;
+            if (extra > 0) return tNames.join(", ") + " +" + extra + " more are typing...";
+            return tNames.length === 1 ? (tNames[0] + " is typing...") : (tNames.join(", ") + " are typing...");
+          }
           if (isOn("full_typing_usernames") && Array.isArray(users) && users.length >= 4) {
             recordHit("full_typing_usernames");
             var names = [];
@@ -3833,13 +5040,46 @@
 
     if (typeof exp.getChatInputMaxHeight === "function") {
       safeWrap(exp, "getChatInputMaxHeight", function (origMh) {
-        return function () {
+        return function (viewportH) {
           var h = origMh.apply(this, arguments);
+          if (isOn("scrollable_expanded_bar")) {
+            var clamped = clampExpandedBarHeight(typeof viewportH === "number" ? viewportH : (typeof h === "number" ? h * 2 : 480));
+            recordHit("scrollable_expanded_bar");
+            if (isOn("expand_message_bar")) {
+              recordHit("expand_message_bar");
+              return Math.min(clamped, Math.max(typeof h === "number" ? h : 120, waveO.composerExpanded ? clamped : 220));
+            }
+            return clamped;
+          }
           if (isOn("expand_message_bar") && typeof h === "number") {
             recordHit("expand_message_bar");
             return Math.max(h, waveO.composerExpanded ? 360 : 220);
           }
           return h;
+        };
+      });
+    }
+    if (typeof exp.getChatInputProps === "function") {
+      safeWrap(exp, "getChatInputProps", function (origProps) {
+        return function (viewportH) {
+          var res = origProps.apply(this, arguments);
+          if (res && typeof res === "object") {
+            var next = res;
+            if (isOn("expand_message_bar")) {
+              recordHit("expand_message_bar");
+              next = setPropSafe(next, "multiline", true);
+              next = setPropSafe(next, "scrollEnabled", true);
+              next = setPropSafe(next, "maxHeight", waveO.composerExpanded ? 360 : 220);
+            }
+            if (isOn("scrollable_expanded_bar")) {
+              recordHit("scrollable_expanded_bar");
+              next = setPropSafe(next, "scrollEnabled", true);
+              next = setPropSafe(next, "nestedScrollEnabled", true);
+              next = setPropSafe(next, "maxHeight", clampExpandedBarHeight(viewportH));
+            }
+            return next;
+          }
+          return res;
         };
       });
     }
@@ -3871,6 +5111,13 @@
               var elapsed = Math.floor((monoNowMs() - voiceState.joinedMonoMs) / 1000);
               suffix += " [" + formatElapsedDuration(elapsed) + "]";
               recordHit("live_voice_call_timer");
+            }
+            if (isOn("voice_bitrate_health_hud") && voiceState.channelId && waveO.voiceLastPingMs >= 0) {
+              var hb = formatVoiceHealthBadge(waveO.voiceLastPingMs, waveO.voicePacketLossPct);
+              if (hb) {
+                suffix += hb;
+                recordHit("voice_bitrate_health_hud");
+              }
             }
             if (isOn("header_server_clock")) {
               var nowC = new Date();
@@ -3919,51 +5166,102 @@
           try {
             if (row && typeof row === "object" && row.message && typeof row.message === "object") {
               var msg = row.message;
-              var nextMsg = (Object.isFrozen(msg) || !Object.isExtensible(msg)) ? Object.assign({}, msg) : msg;
+              var nextMsg = msg;
               var mutated = false;
+              var ensureMutableMsg = function () {
+                if (nextMsg === msg) {
+                  nextMsg = Object.assign({}, msg);
+                }
+                mutated = true;
+              };
               if (isOn("exact_message_timestamps") && nextMsg.timestamp) {
                 var exactTs = formatExactTimestamp(nextMsg.timestamp, nextMsg.editedTimestamp);
-                if (exactTs) { nextMsg.timestampText = exactTs; mutated = true; recordHit("exact_message_timestamps"); }
+                if (exactTs) { ensureMutableMsg(); nextMsg.timestampText = exactTs; recordHit("exact_message_timestamps"); }
               }
               if (isOn("local_user_nicknames") && nextMsg.authorId && waveO.localUserNicknames[String(nextMsg.authorId)]) {
+                ensureMutableMsg();
                 nextMsg.username = waveO.localUserNicknames[String(nextMsg.authorId)];
-                mutated = true;
                 recordHit("local_user_nicknames");
               } else if (isOn("show_me_your_name") && nextMsg.authorGlobalName && nextMsg.authorUsername && nextMsg.authorGlobalName !== nextMsg.authorUsername) {
+                ensureMutableMsg();
                 nextMsg.username = nextMsg.authorGlobalName + " (@" + nextMsg.authorUsername + ")";
-                mutated = true;
                 recordHit("show_me_your_name");
               }
               if (isOn("show_staff_tags") && rowData && rowData.guild) {
                 var tag = resolveStaffTag(rowData.guild, rowData.memberRoles, rowData.rolesMap, nextMsg.authorId);
-                if (tag) { nextMsg.staffTag = tag; mutated = true; recordHit("show_staff_tags"); }
+                if (tag) { ensureMutableMsg(); nextMsg.staffTag = tag; recordHit("show_staff_tags"); }
               }
               if (isOn("show_timeout_duration") && rowData && rowData.communicationDisabledUntil) {
                 var rem = formatTimeoutRemaining(rowData.communicationDisabledUntil);
-                if (rem) { nextMsg.timeoutBadge = "Timeout " + rem; mutated = true; recordHit("show_timeout_duration"); }
+                if (rem) { ensureMutableMsg(); nextMsg.timeoutBadge = "Timeout " + rem; recordHit("show_timeout_duration"); }
               }
               if (isOn("show_user_pronouns") && rowData && rowData.pronouns) {
+                ensureMutableMsg();
                 nextMsg.pronounsBadge = String(rowData.pronouns);
-                mutated = true;
                 recordHit("show_user_pronouns");
               }
               if (isOn("personal_note_badges") && waveO.stores.NoteStore && nextMsg.authorId) {
                 var noteObj = waveO.stores.NoteStore.getNote(nextMsg.authorId);
-                if (noteObj && noteObj.note) { nextMsg.hasPersonalNote = true; mutated = true; recordHit("personal_note_badges"); }
+                if (noteObj && noteObj.note) { ensureMutableMsg(); nextMsg.hasPersonalNote = true; recordHit("personal_note_badges"); }
               }
               if (isOn("message_highlight_gutter") && nextMsg.backgroundHighlight && typeof nextMsg.backgroundHighlight.gutterColor === "number") {
+                ensureMutableMsg();
                 nextMsg.backgroundHighlight = setPropSafe(
                   nextMsg.backgroundHighlight,
                   "gutterColor",
                   encodeHighlightColorWithMult(nextMsg.backgroundHighlight.gutterColor, waveO.gutterWidthMult)
                 );
-                mutated = true;
                 recordHit("message_highlight_gutter");
               }
               if (isOn("download_voice_messages") && typeof nextMsg.flags === "number" && (nextMsg.flags & 8192) !== 0) {
+                ensureMutableMsg();
                 nextMsg.voiceDownloadable = true;
-                mutated = true;
                 recordHit("download_voice_messages");
+              }
+              if (isOn("markdown_table_copy_export") && typeof nextMsg.content === "string" && nextMsg.content.indexOf("|") >= 0) {
+                var tableCsv = markdownTableToCsv(nextMsg.content);
+                if (tableCsv) {
+                  ensureMutableMsg();
+                  nextMsg.markdownTableCsv = tableCsv;
+                  recordHit("markdown_table_copy_export");
+                }
+              }
+              if (isOn("mute_keywords_long_messages") && waveO.wordMuteMode !== "hide" && !nextMsg.wordMuted) {
+                var muteReason = matchWordMuteReason(nextMsg);
+                if (muteReason) {
+                  ensureMutableMsg();
+                  nextMsg.wordMuted = true;
+                  nextMsg.wordMuteReason = muteReason;
+                  nextMsg.wordMuteOriginalContent = msg.content;
+                  nextMsg.content = "[" + muteReason + "]";
+                  if (nextMsg.id) {
+                    var mutedId = String(nextMsg.id);
+                    nextMsg.revealWordMuted = function () { return revealMutedMessage(mutedId); };
+                  }
+                  recordHit("mute_keywords_long_messages");
+                }
+              }
+              if (isOn("show_device_indicators") && rowData && rowData.clientStatus) {
+                var devs = formatClientDevices(rowData.clientStatus);
+                if (devs.length > 0) {
+                  ensureMutableMsg();
+                  nextMsg.clientDevices = devs;
+                  recordHit("show_device_indicators");
+                }
+              }
+              if (isOn("user_local_timezones") && nextMsg.authorId && typeof waveO.userTimezones[String(nextMsg.authorId)] === "number") {
+                var tzMin = waveO.userTimezones[String(nextMsg.authorId)];
+                var shifted = new Date(Date.now() + tzMin * 60000);
+                var th = shifted.getUTCHours();
+                var tm = shifted.getUTCMinutes();
+                ensureMutableMsg();
+                nextMsg.authorLocalTime = (th < 10 ? "0" + th : th) + ":" + (tm < 10 ? "0" + tm : tm);
+                recordHit("user_local_timezones");
+              }
+              if (isOn("detailed_message_reactors") && Array.isArray(nextMsg.reactions) && nextMsg.reactions.length > 0) {
+                ensureMutableMsg();
+                nextMsg.reactionDetails = buildDetailedReactionSummary(nextMsg.reactions, "total");
+                recordHit("detailed_message_reactors");
               }
               if (mutated) {
                 return setPropSafe(row, "message", nextMsg);
@@ -3973,6 +5271,754 @@
           return row;
         };
       });
+    }
+
+    // O17. Wave Q Wiring: Typing Bar Avatars (Fifix v0.1.17), Read All, Jump to First, Favorite Channels, Unread Mentions Inbox
+    if (typeof exp.getTypingUsersDisplay === "function") {
+      safeWrap(exp, "getTypingUsersDisplay", function (origTud) {
+        return function (channelId, users) {
+          var base = origTud.apply(this, arguments);
+          if (isOn("typing_bar_avatars") && Array.isArray(users) && users.length > 0) {
+            recordHit("typing_bar_avatars");
+            var enriched = [];
+            for (var ta = 0; ta < users.length && ta < 6; ta++) {
+              var u = users[ta];
+              if (u && typeof u === "object") {
+                enriched.push({
+                  id: String(u.id || ""),
+                  name: String(u.globalName || u.username || "User"),
+                  avatarUrl: u.avatar ? ("https://cdn.discordapp.com/avatars/" + u.id + "/" + u.avatar + ".png?size=64") : ""
+                });
+              }
+            }
+            return { text: typeof base === "string" ? base : (base && base.text ? base.text : ""), avatars: enriched };
+          }
+          return base;
+        };
+      });
+    }
+
+    if (typeof exp.bulkAck === "function") {
+      waveO.actions.ReadStateActionCreators = exp;
+    }
+    if (typeof exp.getDirectMessagesHeaderActions === "function") {
+      safeWrap(exp, "getDirectMessagesHeaderActions", function (origDmHdr) {
+        return function () {
+          var actions = origDmHdr.apply(this, arguments);
+          if (isOn("read_all_button") && Array.isArray(actions)) {
+            recordHit("read_all_button");
+            return actions.concat([{
+              id: "zaxor_read_all",
+              label: "Read All",
+              onPress: function () {
+                if (waveO.actions.ReadStateActionCreators && typeof waveO.actions.ReadStateActionCreators.bulkAck === "function") {
+                  return waveO.actions.ReadStateActionCreators.bulkAck([]);
+                }
+                return Promise.resolve();
+              }
+            }]);
+          }
+          return actions;
+        };
+      });
+    }
+
+    if (typeof exp.transitionTo === "function") {
+      waveO.actions.NavigationUtils = exp;
+    }
+    if (typeof exp.getChannelHeaderActions === "function") {
+      safeWrap(exp, "getChannelHeaderActions", function (origChHdr) {
+        return function (channel) {
+          var actions = origChHdr.apply(this, arguments);
+          if (!Array.isArray(actions)) return actions;
+          var next = actions.slice();
+          if (isOn("jump_to_first_message") && channel && channel.id) {
+            recordHit("jump_to_first_message");
+            next.push({
+              id: "zaxor_jump_first",
+              label: "Jump to First Message",
+              onPress: function () {
+                var path = "/channels/" + (channel.guild_id || "@me") + "/" + channel.id + "/0";
+                if (waveO.actions.NavigationUtils && typeof waveO.actions.NavigationUtils.transitionTo === "function") {
+                  return waveO.actions.NavigationUtils.transitionTo(path);
+                }
+                return path;
+              }
+            });
+          }
+          if (isOn("voice_channel_status_editor") && channel && (channel.type === 2 || channel.type === 13)) {
+            recordHit("voice_channel_status_editor");
+            next.push({
+              id: "zaxor_vc_status",
+              label: "Edit Voice Status",
+              channelId: String(channel.id)
+            });
+          }
+          if (isOn("quick_pin_thread_jump_bar") && channel && channel.id) {
+            var jumpTargets = getQuickJumpTargets(channel);
+            if (jumpTargets.length > 0) {
+              recordHit("quick_pin_thread_jump_bar");
+              next = next.concat(jumpTargets);
+            }
+          }
+          return next;
+        };
+      });
+    }
+
+    if (typeof exp.getChannelListSections === "function") {
+      safeWrap(exp, "getChannelListSections", function (origSec) {
+        return function (guildId) {
+          var secs = origSec.apply(this, arguments);
+          if (isOn("pinned_favorite_channels") && Array.isArray(secs) && Object.keys(waveO.favoriteChannelIds).length > 0) {
+            var favs = [];
+            var favKeys = Object.keys(waveO.favoriteChannelIds);
+            for (var fi = 0; fi < favKeys.length; fi++) {
+              if (waveO.favoriteChannelIds[favKeys[fi]]) favs.push(favKeys[fi]);
+            }
+            if (favs.length > 0) {
+              recordHit("pinned_favorite_channels");
+              return [{ id: "zaxor_favorites", title: "Favorites", channelIds: favs }].concat(secs);
+            }
+          }
+          return secs;
+        };
+      });
+    }
+
+    if (typeof exp.getUnreadInboxItems === "function") {
+      safeWrap(exp, "getUnreadInboxItems", function (origInbox) {
+        return function () {
+          var items = origInbox.apply(this, arguments);
+          if (isOn("unread_mentions_inbox") && Array.isArray(items)) {
+            recordHit("unread_mentions_inbox");
+            return items.slice().sort(function (a, b) {
+              return ((b && b.mentionCount) || 0) - ((a && a.mentionCount) || 0);
+            });
+          }
+          return items;
+        };
+      });
+    }
+
+    // O18. Wave Q Wiring: Quick Privacy Panel, Remove Anything Slots, Custom Chat Wallpapers, Better You Bar, Friend Counter, Skip Block/Ignore Confirm, Status Presets
+    if (typeof exp.getQuickSettingsPanelItems === "function") {
+      safeWrap(exp, "getQuickSettingsPanelItems", function (origQsp) {
+        return function () {
+          var items = origQsp.apply(this, arguments);
+          if (isOn("quick_privacy_panel") && Array.isArray(items)) {
+            recordHit("quick_privacy_panel");
+            return items.concat([{
+              id: "zaxor_quick_privacy",
+              label: "Quick Privacy Shield",
+              toggles: ["clean_tracking_links", "anonymous_file_names", "reveal_masked_links", "block_analytics"]
+            }]);
+          }
+          return items;
+        };
+      });
+    }
+
+    if (typeof exp.shouldRenderUiSlot === "function") {
+      safeWrap(exp, "shouldRenderUiSlot", function (origSlot) {
+        return function (slotId) {
+          if (isOn("remove_anything_editor") && slotId && waveO.hiddenSlotIds[String(slotId)]) {
+            recordHit("remove_anything_editor");
+            return false;
+          }
+          return origSlot.apply(this, arguments);
+        };
+      });
+    }
+
+    if (typeof exp.getChatBackgroundStyle === "function") {
+      safeWrap(exp, "getChatBackgroundStyle", function (origBg) {
+        return function (channelId) {
+          var st = origBg.apply(this, arguments);
+          if (isOn("custom_chat_wallpapers") && channelId && waveO.channelWallpapers[String(channelId)]) {
+            var wp = waveO.channelWallpapers[String(channelId)];
+            recordHit("custom_chat_wallpapers");
+            return Object.assign({}, st || {}, { wallpaperUri: String(wp.uri || ""), wallpaperOpacity: typeof wp.opacity === "number" ? wp.opacity : 0.35 });
+          }
+          return st;
+        };
+      });
+    }
+
+    if (typeof exp.getTabBarProfileBadge === "function") {
+      safeWrap(exp, "getTabBarProfileBadge", function (origYou) {
+        return function () {
+          var badge = origYou.apply(this, arguments);
+          if (isOn("better_you_bar")) {
+            recordHit("better_you_bar");
+            return Object.assign({}, badge || {}, { compactYouBar: true, quickStatusMenu: true });
+          }
+          return badge;
+        };
+      });
+    }
+
+    if (typeof exp.getFriendsSectionHeader === "function") {
+      safeWrap(exp, "getFriendsSectionHeader", function (origFsh) {
+        return function (label, onlineCount, totalCount) {
+          var hdr = origFsh.apply(this, arguments);
+          if (isOn("better_friend_list_counter") && typeof hdr === "string" && typeof totalCount === "number") {
+            recordHit("better_friend_list_counter");
+            var suffix = typeof onlineCount === "number" ? (" (" + onlineCount + "/" + totalCount + ")") : (" (" + totalCount + ")");
+            return hdr.indexOf(suffix) >= 0 ? hdr : (hdr + suffix);
+          }
+          return hdr;
+        };
+      });
+    }
+
+    var skipConfirmFns = ["confirmBlockUser", "confirmIgnoreUser"];
+    for (var sc = 0; sc < skipConfirmFns.length; sc++) {
+      if (typeof exp[skipConfirmFns[sc]] === "function") {
+        safeWrap(exp, skipConfirmFns[sc], function (origSc) {
+          return function (userId, onConfirm) {
+            if (isOn("skip_block_ignore_confirm") && typeof onConfirm === "function") {
+              recordHit("skip_block_ignore_confirm");
+              return onConfirm(userId);
+            }
+            return origSc.apply(this, arguments);
+          };
+        });
+      }
+    }
+
+    if (typeof exp.getCustomStatusPresets === "function") {
+      safeWrap(exp, "getCustomStatusPresets", function (origCsp) {
+        return function () {
+          var base = origCsp.apply(this, arguments);
+          if (isOn("custom_status_presets") && Array.isArray(waveO.statusPresets) && waveO.statusPresets.length > 0) {
+            recordHit("custom_status_presets");
+            return (Array.isArray(base) ? base : []).concat(waveO.statusPresets);
+          }
+          return base;
+        };
+      });
+    }
+
+    // O19. Wave Q Wiring: Translate In/Out, Share Quote, Copy Profile, Mutual Group DMs, Role Info, Server Info, Raw JSON, Mod Pause Invites, Direct Friend Invites
+    if (typeof exp.prepareIncomingTranslation === "function") {
+      safeWrap(exp, "prepareIncomingTranslation", function (origTrIn) {
+        return function (text, targetLang) {
+          if (isOn("translate_incoming_messages") && typeof text === "string") {
+            recordHit("translate_incoming_messages");
+            var masked = maskTranslatableTokens(text);
+            var cacheKey = String(targetLang || "en") + ":" + masked.masked;
+            if (waveO.translationCache[cacheKey]) {
+              return unmaskTranslatableTokens(waveO.translationCache[cacheKey], masked.tokens);
+            }
+            return { masked: masked.masked, tokens: masked.tokens, targetLang: String(targetLang || "en") };
+          }
+          return origTrIn.apply(this, arguments);
+        };
+      });
+    }
+
+    if (typeof exp.prepareOutgoingTranslation === "function") {
+      safeWrap(exp, "prepareOutgoingTranslation", function (origTrOut) {
+        return function (text, targetLang) {
+          if (isOn("translate_outgoing_messages") && typeof text === "string") {
+            recordHit("translate_outgoing_messages");
+            var masked = maskTranslatableTokens(text);
+            return { masked: masked.masked, tokens: masked.tokens, targetLang: String(targetLang || "en") };
+          }
+          return origTrOut.apply(this, arguments);
+        };
+      });
+    }
+
+    if (typeof exp.getMessageActions === "function") {
+      safeWrap(exp, "getMessageActions", function (origMa) {
+        return function (message) {
+          var actions = origMa.apply(this, arguments);
+          if (!Array.isArray(actions)) return actions;
+          var next = actions.slice();
+          if (isOn("share_message_quote") && message) {
+            recordHit("share_message_quote");
+            next.push({
+              id: "zaxor_share_quote",
+              label: "Share Quote",
+              onPress: function () {
+                var q = buildQuoteText(message);
+                if (typeof clipboardSetStringFn === "function") clipboardSetStringFn(q);
+                return q;
+              }
+            });
+          }
+          if (isOn("view_raw_json_data") && message) {
+            recordHit("view_raw_json_data");
+            next.push({
+              id: "zaxor_raw_json",
+              label: "View Redacted JSON",
+              onPress: function () { return JSON.stringify(redactRawJsonPii(message), null, 2); }
+            });
+          }
+          if (isOn("save_message_attachments") && message && Array.isArray(message.attachments) && message.attachments.length > 0) {
+            recordHit("save_message_attachments");
+            next.push({
+              id: "zaxor_save_attachments",
+              label: "Save Attachments",
+              count: message.attachments.length,
+              onPress: function () {
+                return bridgeCall("save_media", JSON.stringify(message.attachments.map(function (a) { return stripCdnDownscale(a && a.url ? a.url : ""); })), "");
+              }
+            });
+          }
+          return next;
+        };
+      });
+    }
+
+    if (typeof exp.getUserProfileActions === "function") {
+      safeWrap(exp, "getUserProfileActions", function (origUpa) {
+        return function (user, profile) {
+          var actions = origUpa.apply(this, arguments);
+          if (!Array.isArray(actions)) return actions;
+          var next = actions.slice();
+          if (isOn("copy_profile_details") && user) {
+            recordHit("copy_profile_details");
+            next.push({
+              id: "zaxor_copy_profile",
+              label: "Copy Profile Details",
+              onPress: function () {
+                var created = decodeSnowflakeDate(String(user.id || "")) || "unknown";
+                var summary = (user.globalName || user.username || "") + " (@" + (user.username || "") + ") | ID: " + (user.id || "") + " | Created: " + created;
+                if (typeof clipboardSetStringFn === "function") clipboardSetStringFn(summary);
+                return summary;
+              }
+            });
+          }
+          if (isOn("save_profile_server_media") && user && (user.avatarUrl || (profile && profile.bannerUrl))) {
+            recordHit("save_profile_server_media");
+            next.push({
+              id: "zaxor_save_profile_media",
+              label: "Save Profile Media",
+              onPress: function () {
+                var targetUrl = stripCdnDownscale(user.avatarUrl || (profile && profile.bannerUrl) || "");
+                return bridgeCall("save_media", targetUrl, String(user.id || "profile"));
+              }
+            });
+          }
+          return next;
+        };
+      });
+    }
+
+    if (typeof exp.getProfileMutualSections === "function") {
+      safeWrap(exp, "getProfileMutualSections", function (origMut) {
+        return function (userId, groupDms) {
+          var secs = origMut.apply(this, arguments);
+          if (isOn("mutual_group_dms") && Array.isArray(secs) && Array.isArray(groupDms)) {
+            var matched = groupDms.filter(function (ch) {
+              return ch && ch.type === 3 && Array.isArray(ch.recipients) && ch.recipients.indexOf(String(userId)) >= 0;
+            });
+            if (matched.length > 0) {
+              recordHit("mutual_group_dms");
+              return secs.concat([{ id: "zaxor_mutual_group_dms", title: "Mutual Group DMs", channels: matched }]);
+            }
+          }
+          return secs;
+        };
+      });
+    }
+
+    if (typeof exp.getRoleSheetData === "function") {
+      safeWrap(exp, "getRoleSheetData", function (origRole) {
+        return function (role, members) {
+          var data = origRole.apply(this, arguments);
+          var out = data;
+          if (isOn("role_info_members") && role && typeof out === "object" && out) {
+            recordHit("role_info_members");
+            var perms = decodePermissionBits(role.permissions || "0");
+            var count = Array.isArray(members) ? members.length : (typeof out.memberCount === "number" ? out.memberCount : 0);
+            out = setPropSafe(out, "decodedPermissions", perms);
+            out = setPropSafe(out, "memberCount", count);
+          }
+          if (isOn("role_options_quick_copy") && role && typeof out === "object" && out) {
+            recordHit("role_options_quick_copy");
+            out = setPropSafe(out, "quickCopy", buildRoleQuickCopyPayload(role));
+          }
+          return out;
+        };
+      });
+    }
+
+    if (typeof exp.getGuildProfileSummary === "function") {
+      safeWrap(exp, "getGuildProfileSummary", function (origGps) {
+        return function (guild) {
+          var sum = origGps.apply(this, arguments);
+          var out = sum;
+          if (isOn("server_info_member_count") && guild && typeof out === "object" && out) {
+            recordHit("server_info_member_count");
+            var created = decodeSnowflakeDate(String(guild.id || "")) || "";
+            out = setPropSafe(out, "exactMemberCount", typeof guild.memberCount === "number" ? guild.memberCount : 0);
+            out = setPropSafe(out, "exactOnlineCount", typeof guild.presenceCount === "number" ? guild.presenceCount : 0);
+            if (created) out = setPropSafe(out, "createdDate", created);
+          }
+          if (isOn("offline_channel_notes") && guild && guild.id && typeof out === "object" && out) {
+            var gNote = getChannelNote(guild.id);
+            if (gNote) {
+              recordHit("offline_channel_notes");
+              out = setPropSafe(out, "localNote", gNote);
+            }
+          }
+          return out;
+        };
+      });
+    }
+
+    if (typeof exp.getGuildModActions === "function") {
+      safeWrap(exp, "getGuildModActions", function (origMod) {
+        return function (guild, canManageGuild) {
+          var actions = origMod.apply(this, arguments);
+          if (isOn("mod_pause_invites") && canManageGuild && Array.isArray(actions)) {
+            recordHit("mod_pause_invites");
+            return actions.concat([{ id: "zaxor_pause_invites", label: "Pause Server Invites", guildId: guild && String(guild.id || "") }]);
+          }
+          return actions;
+        };
+      });
+    }
+
+    if (typeof exp.getFriendInviteOptions === "function") {
+      safeWrap(exp, "getFriendInviteOptions", function (origFio) {
+        return function () {
+          var opts = origFio.apply(this, arguments);
+          if (isOn("direct_friend_invites") && opts && typeof opts === "object") {
+            recordHit("direct_friend_invites");
+            return setPropSafe(opts, "directLinkEnabled", true);
+          }
+          return opts;
+        };
+      });
+    }
+
+    // O20. Wave Q Wiring: One-Handed Ergonomics, Browse/Save Expressions, Tenor GIFs, Picker File Sizes
+    if (typeof exp.getBottomSheetMaxHeight === "function") {
+      safeWrap(exp, "getBottomSheetMaxHeight", function (origBsh) {
+        return function (viewportHeight) {
+          var h = origBsh.apply(this, arguments);
+          if (isOn("one_handed_ergonomics") && typeof viewportHeight === "number" && viewportHeight > 0) {
+            recordHit("one_handed_ergonomics");
+            var capped = Math.round(viewportHeight * 0.68);
+            return typeof h === "number" ? Math.min(h, capped) : capped;
+          }
+          return h;
+        };
+      });
+    }
+
+    if (typeof exp.getExpressionActions === "function") {
+      safeWrap(exp, "getExpressionActions", function (origExpA) {
+        return function (expr) {
+          var actions = origExpA.apply(this, arguments);
+          if (isOn("browse_save_expressions") && expr && expr.url && Array.isArray(actions)) {
+            recordHit("browse_save_expressions");
+            return actions.concat([{
+              id: "zaxor_save_expression",
+              label: "Save Expression",
+              url: stripCdnDownscale(String(expr.url))
+            }]);
+          }
+          return actions;
+        };
+      });
+    }
+
+    if (typeof exp.getGifSearchProvider === "function") {
+      safeWrap(exp, "getGifSearchProvider", function (origGifP) {
+        return function () {
+          if (isOn("bring_back_tenor_gifs")) {
+            recordHit("bring_back_tenor_gifs");
+            return "tenor";
+          }
+          return origGifP.apply(this, arguments);
+        };
+      });
+    }
+
+    if (typeof exp.formatMediaPickerItem === "function") {
+      safeWrap(exp, "formatMediaPickerItem", function (origMpi) {
+        return function (item) {
+          var res = origMpi.apply(this, arguments);
+          if (isOn("picker_file_sizes") && item && typeof item.size === "number" && res && typeof res === "object") {
+            var badge = formatByteSize(item.size);
+            if (badge) {
+              recordHit("picker_file_sizes");
+              return setPropSafe(res, "sizeBadge", badge);
+            }
+          }
+          return res;
+        };
+      });
+    }
+
+    // O21. Wave V Wiring (12 Bettercord/Fifix/JaPatch Parity & Original Features)
+    var reactSheetFns = ["getReactionSheetData", "getMessageReactionsSummary"];
+    for (var rs = 0; rs < reactSheetFns.length; rs++) {
+      if (typeof exp[reactSheetFns[rs]] === "function") {
+        safeWrap(exp, reactSheetFns[rs], function (origRs) {
+          return function (messageOrList, sortMode) {
+            var res = origRs.apply(this, arguments);
+            if (isOn("detailed_message_reactors") && res && typeof res === "object") {
+              var rxList = Array.isArray(messageOrList)
+                ? messageOrList
+                : (messageOrList && Array.isArray(messageOrList.reactions)
+                  ? messageOrList.reactions
+                  : (Array.isArray(res.reactions) ? res.reactions : null));
+              if (rxList) {
+                var summary = buildDetailedReactionSummary(rxList, sortMode);
+                recordHit("detailed_message_reactors");
+                var out = setPropSafe(res, "detailedSummary", summary);
+                out = setPropSafe(out, "totalReactionCount", summary.totalCount);
+                out = setPropSafe(out, "superReactionCount", summary.superCount);
+                return setPropSafe(out, "standardReactionCount", summary.standardCount);
+              }
+            }
+            return res;
+          };
+        });
+      }
+    }
+
+    if (typeof exp.getVoiceCallBanners === "function") {
+      safeWrap(exp, "getVoiceCallBanners", function (origVcb) {
+        return function () {
+          var banners = origVcb.apply(this, arguments);
+          if (isOn("muted_voice_join_reminder") && Array.isArray(banners) &&
+              waveV.mutedReminder.active && voiceState.channelId && voiceState.selfMute) {
+            recordHit("muted_voice_join_reminder");
+            return banners.concat([{
+              id: "zaxor_muted_reminder",
+              text: waveV.mutedReminder.pillText || "Mic muted",
+              reason: waveV.mutedReminder.reason || "muted",
+              channelId: waveV.mutedReminder.channelId || String(voiceState.channelId)
+            }]);
+          }
+          return banners;
+        };
+      });
+    }
+
+    if (typeof exp.getVoiceControlPill === "function") {
+      safeWrap(exp, "getVoiceControlPill", function (origVcp) {
+        return function () {
+          var pill = origVcp.apply(this, arguments);
+          if (isOn("muted_voice_join_reminder") && pill && typeof pill === "object" &&
+              waveV.mutedReminder.active && voiceState.channelId && voiceState.selfMute) {
+            recordHit("muted_voice_join_reminder");
+            return setPropSafe(pill, "mutedReminderPill", waveV.mutedReminder.pillText || "Mic muted");
+          }
+          return pill;
+        };
+      });
+    }
+
+    var vcPreviewFns = ["getVoiceChannelPreview", "getVoiceJoinConfirmData"];
+    for (var vp = 0; vp < vcPreviewFns.length; vp++) {
+      if (typeof exp[vcPreviewFns[vp]] === "function") {
+        safeWrap(exp, vcPreviewFns[vp], function (origVp) {
+          return function (chOrId) {
+            var res = origVp.apply(this, arguments);
+            if (isOn("voice_participant_count_badge") && res && typeof res === "object") {
+              var chId = typeof chOrId === "string"
+                ? chOrId
+                : (chOrId && chOrId.id ? String(chOrId.id) : (res.channelId ? String(res.channelId) : ""));
+              if (chId) {
+                var uLim = (chOrId && typeof chOrId.userLimit === "number")
+                  ? chOrId.userLimit
+                  : (chOrId && typeof chOrId.user_limit === "number"
+                    ? chOrId.user_limit
+                    : (typeof res.userLimit === "number" ? res.userLimit : 0));
+                var cnt = getVoiceChannelParticipantCount(chId);
+                var badge = formatVoiceParticipantBadge(chId, uLim);
+                recordHit("voice_participant_count_badge");
+                return setPropSafe(setPropSafe(res, "participantCount", cnt), "participantBadge", badge);
+              }
+            }
+            return res;
+          };
+        });
+      }
+    }
+
+    if (typeof exp.formatChannelListItem === "function") {
+      safeWrap(exp, "formatChannelListItem", function (origCli) {
+        return function (channel) {
+          var res = origCli.apply(this, arguments);
+          if (isOn("voice_participant_count_badge") && channel && (channel.type === 2 || channel.type === 13) &&
+              channel.id && res && typeof res === "object") {
+            var cnt = getVoiceChannelParticipantCount(channel.id);
+            var uLim = typeof channel.userLimit === "number" ? channel.userLimit : (typeof channel.user_limit === "number" ? channel.user_limit : 0);
+            var badge = formatVoiceParticipantBadge(channel.id, uLim);
+            recordHit("voice_participant_count_badge");
+            return setPropSafe(setPropSafe(res, "voiceParticipantCount", cnt), "voiceParticipantBadge", badge);
+          }
+          return res;
+        };
+      });
+    }
+
+    var vcStatsFns = ["getVoiceProfileStats", "getUserVoiceSummary"];
+    for (var vsf = 0; vsf < vcStatsFns.length; vsf++) {
+      if (typeof exp[vcStatsFns[vsf]] === "function") {
+        safeWrap(exp, vcStatsFns[vsf], function (origVsf) {
+          return function () {
+            var res = origVsf.apply(this, arguments);
+            if (isOn("cumulative_voice_time_ledger") && res && typeof res === "object") {
+              var snap = getVoiceLedgerSnapshot();
+              if (snap) {
+                recordHit("cumulative_voice_time_ledger");
+                return setPropSafe(res, "cumulativeVoiceLedger", snap);
+              }
+            }
+            return res;
+          };
+        });
+      }
+    }
+
+    if (typeof exp.getPostCallSummaryCard === "function") {
+      safeWrap(exp, "getPostCallSummaryCard", function (origPcs) {
+        return function () {
+          var res = origPcs.apply(this, arguments);
+          if (isOn("post_call_voice_summary") && waveV.lastCallSummary) {
+            recordHit("post_call_voice_summary");
+            return Object.assign({}, (res && typeof res === "object") ? res : {}, waveV.lastCallSummary);
+          }
+          return res;
+        };
+      });
+    }
+
+    if (typeof exp.getMemberRoleActions === "function") {
+      safeWrap(exp, "getMemberRoleActions", function (origMra) {
+        return function (role) {
+          var actions = origMra.apply(this, arguments);
+          if (isOn("role_options_quick_copy") && role && Array.isArray(actions)) {
+            var qc = buildRoleQuickCopyPayload(role);
+            recordHit("role_options_quick_copy");
+            return actions.concat([
+              { id: "zaxor_copy_role_id", label: "Copy Role ID", value: qc.id, onPress: qc.copyId },
+              { id: "zaxor_copy_role_color", label: "Copy Role Color (" + qc.hexColor + ")", value: qc.hexColor, onPress: qc.copyHexColor },
+              { id: "zaxor_copy_role_perms", label: "Copy Role Permissions", value: qc.permissionsSummary, onPress: qc.copyPermissionsSummary }
+            ]);
+          }
+          return actions;
+        };
+      });
+    }
+
+    var forumCardFns = ["formatForumPostCard", "getThreadCardProps", "formatThreadPreview"];
+    for (var fc = 0; fc < forumCardFns.length; fc++) {
+      if (typeof exp[forumCardFns[fc]] === "function") {
+        safeWrap(exp, forumCardFns[fc], function (origFc) {
+          return function () {
+            var res = origFc.apply(this, arguments);
+            if (isOn("compact_thread_forum_cards") && res && typeof res === "object") {
+              recordHit("compact_thread_forum_cards");
+              return compactThreadForumCard(res);
+            }
+            return res;
+          };
+        });
+      }
+    }
+
+    if (typeof exp.getChannelJumpBarItems === "function") {
+      safeWrap(exp, "getChannelJumpBarItems", function (origJbi) {
+        return function (channel) {
+          var items = origJbi.apply(this, arguments);
+          if (isOn("quick_pin_thread_jump_bar") && Array.isArray(items) && channel && channel.id) {
+            var targets = getQuickJumpTargets(channel);
+            if (targets.length > 0) {
+              recordHit("quick_pin_thread_jump_bar");
+              return items.concat(targets);
+            }
+          }
+          return items;
+        };
+      });
+    }
+
+    if (typeof exp.getVoiceAudioMetrics === "function") {
+      safeWrap(exp, "getVoiceAudioMetrics", function (origVam) {
+        return function () {
+          var res = origVam.apply(this, arguments);
+          if (isOn("voice_audio_clipping_guard") && res && typeof res === "object") {
+            if (typeof res.inputLevel === "number") {
+              ingestLocalAudioSample(res.inputLevel);
+            }
+            recordHit("voice_audio_clipping_guard");
+            return setPropSafe(res, "clippingGuard", {
+              isClipping: waveV.clipping.isClipping,
+              clipCount: waveV.clipping.clipCount,
+              lastPeakDb: waveV.clipping.lastPeakDb,
+              warningBadge: waveV.clipping.isClipping ? "CLIP" : ""
+            });
+          }
+          return res;
+        };
+      });
+    }
+
+    if (typeof exp.onLocalAudioLevel === "function") {
+      safeWrap(exp, "onLocalAudioLevel", function (origLal) {
+        return function (level) {
+          var res = origLal.apply(this, arguments);
+          if (isOn("voice_audio_clipping_guard") && typeof level === "number") {
+            ingestLocalAudioSample(level);
+          }
+          return res;
+        };
+      });
+    }
+
+    var chNoteFns = ["getChannelHeaderSubtitle", "getChannelDirectoryNote"];
+    for (var cnIdx = 0; cnIdx < chNoteFns.length; cnIdx++) {
+      if (typeof exp[chNoteFns[cnIdx]] === "function") {
+        safeWrap(exp, chNoteFns[cnIdx], function (origCnSub) {
+          return function (entityOrId) {
+            var res = origCnSub.apply(this, arguments);
+            if (isOn("offline_channel_notes")) {
+              var entId = typeof entityOrId === "string" ? entityOrId : (entityOrId && entityOrId.id ? String(entityOrId.id) : "");
+              if (entId) {
+                var localNote = getChannelNote(entId);
+                if (localNote) {
+                  recordHit("offline_channel_notes");
+                  if (typeof res === "string") {
+                    return res ? (res + " | Note: " + localNote) : ("Note: " + localNote);
+                  }
+                  if (res && typeof res === "object") {
+                    return setPropSafe(res, "localNote", localNote);
+                  }
+                }
+              }
+            }
+            return res;
+          };
+        });
+      }
+    }
+
+    var memberRowFns = ["formatMemberListRow", "getMemberListItemProps"];
+    for (var mr = 0; mr < memberRowFns.length; mr++) {
+      if (typeof exp[memberRowFns[mr]] === "function") {
+        safeWrap(exp, memberRowFns[mr], function (origMr) {
+          return function () {
+            var res = origMr.apply(this, arguments);
+            if (isOn("compact_member_sidebar") && res && typeof res === "object") {
+              recordHit("compact_member_sidebar");
+              return stripMemberRowClutter(res);
+            }
+            return res;
+          };
+        });
+      }
     }
   }
 
@@ -4022,6 +6068,40 @@
       });
     } catch (_) {}
   }
+
+  try {
+    Object.defineProperty(G, "__zaxorWaveV", {
+      configurable: true,
+      enumerable: false,
+      value: {
+        buildDetailedReactionSummary: buildDetailedReactionSummary,
+        getMutedReminder: function () {
+          if (!isOn("muted_voice_join_reminder") || !waveV.mutedReminder.active) return null;
+          return Object.assign({}, waveV.mutedReminder);
+        },
+        getVoiceParticipantCount: getVoiceChannelParticipantCount,
+        formatVoiceParticipantBadge: formatVoiceParticipantBadge,
+        getVoiceLedger: getVoiceLedgerSnapshot,
+        getLastCallSummary: function () {
+          if (!isOn("post_call_voice_summary") || !waveV.lastCallSummary) return null;
+          return Object.assign({}, waveV.lastCallSummary);
+        },
+        buildRoleQuickCopyPayload: buildRoleQuickCopyPayload,
+        setChannelQuietMode: setChannelQuietMode,
+        getChannelQuietMode: getChannelQuietMode,
+        compactThreadForumCard: compactThreadForumCard,
+        getQuickJumpTargets: getQuickJumpTargets,
+        ingestLocalAudioSample: ingestLocalAudioSample,
+        getClippingState: function () {
+          if (!isOn("voice_audio_clipping_guard")) return null;
+          return Object.assign({}, waveV.clipping);
+        },
+        setChannelNote: setChannelNote,
+        getChannelNote: getChannelNote,
+        stripMemberRowClutter: stripMemberRowClutter
+      }
+    });
+  } catch (_) {}
 
   /*__ZAXOR_TEST_HOOKS_START__*/
   if (G.__ZAXOR_ENABLE_TEST_HOOKS__ === true && typeof G.__ZAXOR_NODE_TEST_ENV__ === "boolean") {
@@ -4108,7 +6188,41 @@
         checkDueReminders: checkDueReminders,
         isGuildAllowedInFocus: isGuildAllowedInFocus,
         isVoiceMutedQuietNow: isVoiceMutedQuietNow,
-        processUnknownMentionsInContent: processUnknownMentionsInContent
+        processUnknownMentionsInContent: processUnknownMentionsInContent,
+        normalizeTypingAvatarsCap: normalizeTypingAvatarsCap,
+        clampExpandedBarHeight: clampExpandedBarHeight,
+        hasDiscordTokenLeak: hasDiscordTokenLeak,
+        markdownTableToCsv: markdownTableToCsv,
+        muteChannelTemporarily: muteChannelTemporarily,
+        isChannelLocallyMutedNow: isChannelLocallyMutedNow,
+        formatVoiceHealthBadge: formatVoiceHealthBadge,
+        safeReadDraftFile: safeReadDraftFile,
+        compileWordRules: compileWordRules,
+        matchWordMuteReason: matchWordMuteReason,
+        revealMutedMessage: revealMutedMessage,
+        refreshConfig: refreshConfig,
+        recordLastSeen: recordLastSeen,
+        waveV: waveV,
+        buildDetailedReactionSummary: buildDetailedReactionSummary,
+        getVoiceChannelParticipantCount: getVoiceChannelParticipantCount,
+        formatVoiceParticipantBadge: formatVoiceParticipantBadge,
+        recordSelfVoiceSessionSeconds: recordSelfVoiceSessionSeconds,
+        getVoiceLedgerSnapshot: getVoiceLedgerSnapshot,
+        hydrateVoiceLedger: hydrateVoiceLedger,
+        recordPostCallSummary: recordPostCallSummary,
+        formatRoleHexColor: formatRoleHexColor,
+        buildRoleQuickCopyPayload: buildRoleQuickCopyPayload,
+        setChannelQuietMode: setChannelQuietMode,
+        getChannelQuietMode: getChannelQuietMode,
+        compactThreadForumCard: compactThreadForumCard,
+        recordLatestPin: recordLatestPin,
+        recordActiveThread: recordActiveThread,
+        getQuickJumpTargets: getQuickJumpTargets,
+        ingestLocalAudioSample: ingestLocalAudioSample,
+        setChannelNote: setChannelNote,
+        getChannelNote: getChannelNote,
+        hydrateChannelNotes: hydrateChannelNotes,
+        stripMemberRowClutter: stripMemberRowClutter
       }
     });
   }

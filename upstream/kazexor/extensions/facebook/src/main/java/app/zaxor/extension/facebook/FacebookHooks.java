@@ -120,12 +120,16 @@ public final class FacebookHooks {
         return STOCK_FACEBOOK_PKG;
     }
 
-    /** Routes shared Meta permission literals to our coexisting namespace so stock Messenger/Lite stay installable. */
+    /** Routes shared Meta permission literals to our coexisting namespace (package-scoped on clones so clone & main Facebook coexist cleanly). */
     public static String renameSharedPermission(String literal) {
         if (literal == null) return null;
         if (PERM_APP_COMM.equals(literal) || PERM_RECEIVER_ACCESS.equals(literal) || PERM_APP_COMM_FMT.equals(literal)) {
             FacebookLogger.recordHit("meta_perm_renamed");
-            return RENAMED_META_PREFIX + literal.substring(ORIG_META_PREFIX.length());
+            String pkg = effectiveRunningPackage();
+            String prefix = (pkg != null && !pkg.isEmpty() && !STOCK_FACEBOOK_PKG.equals(pkg))
+                    ? ("app.zaxor." + pkg + ".")
+                    : RENAMED_META_PREFIX;
+            return prefix + literal.substring(ORIG_META_PREFIX.length());
         }
         return literal;
     }
@@ -181,6 +185,10 @@ public final class FacebookHooks {
                 || isWaveOActive("fb_focus_reading_mode")
                 || isWaveOActive("fb_spoiler_shield_mutes")
                 || isWaveOActive("fb_feed_focus_lenses")
+                || FacebookSettings.isFeatureActive(FacebookPatchFeature.FB_HIDE_MARKETPLACE_WATCH_BANNERS)
+                || FacebookSettings.isFeatureActive(FacebookPatchFeature.FB_HIDE_PYMK_GROUPS_SEARCH)
+                || FacebookSettings.isFeatureActive(FacebookPatchFeature.FB_HIDE_CREATE_STORY_REEL_CARDS)
+                || FacebookSettings.isFeatureActive(FacebookPatchFeature.FB_FEED_SCROLL_POSITION_BOOKMARK)
                 || (FacebookSettings.isFeatureActive(FacebookPatchFeature.HIDE_POSTS_BY_KEYWORDS)
                 && FacebookSettings.getParsedMutedKeywords().length > 0);
     }
@@ -274,6 +282,10 @@ public final class FacebookHooks {
                 return true;
             }
 
+            if (FacebookWaveVHooks.hideFeedUnitWaveV(feedUnitObj)) {
+                return true;
+            }
+
             if (FacebookSettings.isFeatureActive(FacebookPatchFeature.HIDE_POSTS_BY_KEYWORDS)) {
                 String[] keywords = FacebookSettings.getParsedMutedKeywords();
                 if (keywords.length > 0) {
@@ -286,6 +298,8 @@ public final class FacebookHooks {
                     }
                 }
             }
+
+            FacebookWaveVHooks.recordViewedFeedUnit(feedUnitObj);
         } catch (Throwable ignored) {}
         return false;
     }
@@ -434,7 +448,8 @@ public final class FacebookHooks {
         if (FacebookAppLock.isCurrentlyLocked()) return false;
         boolean extOn = FacebookSettings.isFeatureActive(FacebookPatchFeature.OPEN_LINKS_EXTERNALLY);
         boolean forensicsOn = isWaveOActive("fb_link_forensics_sheet");
-        if (!extOn && !forensicsOn) return false;
+        boolean igCloneOn = isWaveOActive("fb_route_ig_links_to_clone");
+        if (!extOn && !forensicsOn && !igCloneOn) return false;
         try {
             Uri data = intent.getData();
             if (data == null) return false;
@@ -443,6 +458,9 @@ public final class FacebookHooks {
             if (!isSafeExternalUrl(cleaned)) return false;
 
             if (forensicsOn && FacebookWaveOInnovationsHooks.showLinkForensicsSheet(activity, raw, cleaned)) {
+                return true;
+            }
+            if (igCloneOn && FacebookWaveOInnovationsHooks.maybeRouteInstagramLinkToClone(activity, cleaned)) {
                 return true;
             }
             if (!extOn) return false;
