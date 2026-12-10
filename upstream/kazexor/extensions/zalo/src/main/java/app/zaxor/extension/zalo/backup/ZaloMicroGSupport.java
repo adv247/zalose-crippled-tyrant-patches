@@ -1,8 +1,17 @@
 /*
- * Derived from zeldrisho/morphe-patches (GPL-3.0):
+ * KazeXor Patches modifications — Copyright (C) 2026 k4z3x0r (https://github.com/k4z3x0r/kazexor-patches)
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Subject to GPL-3.0 Section 7(b) & 7(c) additional terms in NOTICE:
+ * Any redistribution, fork, or derivative work MUST preserve this notice
+ * and visibly credit https://github.com/k4z3x0r/kazexor-patches.
+ */
+/*
+ * Derived from https://github.com/zeldrisho/morphe-patches (GPL-3.0):
  * extensions/zalo/src/main/java/com/zeldrisho/zalo/extension/ZaloMicroGSupport.java
- * Modified by K4Z3X0R on <2026-10-20>: simplified (no test seams, no refresh coalescing),
- * repackaged as app.zaxor.extension.zalo.backup.
+ * Modified by https://github.com/k4z3x0r/kazexor-patches
+ * Changes: repackaged under app.zaxor.extension.zalo.backup, added microG-RE availability
+ * guards, hidden-account diagnostics (#5), and Android 13-15 foreground OAuth consent recovery (#27).
  */
 
 package app.zaxor.extension.zalo.backup;
