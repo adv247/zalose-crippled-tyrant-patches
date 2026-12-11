@@ -13,11 +13,11 @@ package app.zaxor.patches.netflix.playback
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.stringOption
+import app.morphe.patcher.patch.patch
 import app.zaxor.patches.netflix.settings.netflixSettingsMenuPatch
 import app.zaxor.patches.netflix.shared.NetflixConstants.CATEGORY_PLAYBACK
 import app.zaxor.patches.netflix.shared.NetflixConstants.COMPATIBILITY_NETFLIX
@@ -28,6 +28,7 @@ import app.zaxor.patches.netflix.shared.NetflixFeatureId
 import app.zaxor.patches.netflix.shared.applyNetflixDefault
 import app.zaxor.patches.netflix.shared.markNetflixFeatureApplied
 import app.zaxor.patches.netflix.shared.paramTypeStrings
+import app.zaxor.patches.netflix.shared.stringConstantOrNull
 import app.zaxor.patches.netflix.shared.stringConstants
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
@@ -36,12 +37,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
-@Suppress("unused")
-val customSubtitleStylePatch = bytecodePatch(
-    name = "Custom subtitle styling",
-    description = "Overrides subtitle text color, font size (75%–175%), bottom vertical margin (2%–22%), font style (Bold/Serif/Mono), drop shadow / outline edge, and background opacity live inside Netflix X0R Settings. [Toggle in Settings: Live]",
-    default = false,
-) {
+internal val customSubtitleStylePatch = patch {
     category(CATEGORY_PLAYBACK)
     compatibleWith(COMPATIBILITY_NETFLIX)
     dependsOn(netflixSettingsMenuPatch)
@@ -104,6 +100,8 @@ val customSubtitleStylePatch = bytecodePatch(
         var textStyleHooked = 0
         var subtitlePaddingHooked = 0
         var captionStyleHooked = 0
+        var subtitleCuesHooked = 0
+        var resolvedCueTextField = ""
 
         classDefForEach { cls ->
             if (cls.type.startsWith(EXTENSION_PREFIX)) return@classDefForEach
@@ -176,6 +174,8 @@ val customSubtitleStylePatch = bytecodePatch(
                         mutCtor.addInstructions(
                             superIdx + 1,
                             """
+                                invoke-static/range { p1 .. p1 }, $RUNTIME_CLASS->overrideSubtitleForegroundColor(I)I
+                                move-result p1
                                 invoke-static/range { p6 .. p6 }, $RUNTIME_CLASS->overrideSubtitleTypeface(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;
                                 move-result-object p6
                             """.trimIndent(),
@@ -183,6 +183,53 @@ val customSubtitleStylePatch = bytecodePatch(
                         captionStyleHooked++
                     }
                 }
+            }
+
+            // 0c. Locate Netflix's ExoPlayer SubtitleView.setCues(List)V (calls TextUtils.isEmpty(CharSequence))
+            val setCuesMethod = cls.methods.firstOrNull { m ->
+                !AccessFlags.STATIC.isSet(m.accessFlags) &&
+                    m.name == "setCues" &&
+                    m.paramTypeStrings() == listOf("Ljava/util/List;") &&
+                    m.returnType == "V" &&
+                    m.implementation != null &&
+                    m.implementation!!.instructions.any { ins ->
+                        (ins.opcode == Opcode.INVOKE_STATIC || ins.opcode == Opcode.INVOKE_STATIC_RANGE) &&
+                            ((ins as? ReferenceInstruction)?.reference as? MethodReference)?.let { ref ->
+                                ref.definingClass == "Landroid/text/TextUtils;" && ref.name == "isEmpty"
+                            } == true
+                    }
+            }
+            if (setCuesMethod != null) {
+                val insns = setCuesMethod.implementation!!.instructions.toList()
+                for (idx in insns.indices) {
+                    val ins = insns[idx]
+                    if (ins.opcode == Opcode.INVOKE_STATIC || ins.opcode == Opcode.INVOKE_STATIC_RANGE) {
+                        val ref = (ins as? ReferenceInstruction)?.reference as? MethodReference
+                        if (ref?.definingClass == "Landroid/text/TextUtils;" && ref.name == "isEmpty") {
+                            for (back in (idx - 1) downTo maxOf(0, idx - 4)) {
+                                if (insns[back].opcode == Opcode.IGET_OBJECT) {
+                                    val fld = (insns[back] as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (fld != null && fld.type == "Ljava/lang/CharSequence;") {
+                                        resolvedCueTextField = fld.name
+                                        break
+                                    }
+                                }
+                            }
+                            if (resolvedCueTextField.isNotEmpty()) break
+                        }
+                    }
+                }
+                val mutSetCues = mutableClassDefBy(cls.type).methods.first {
+                    it.name == "setCues" && it.paramTypeStrings() == listOf("Ljava/util/List;") && it.returnType == "V"
+                }
+                mutSetCues.addInstructions(
+                    0,
+                    """
+                        invoke-static/range { p0 .. p1 }, $RUNTIME_CLASS->filterNativeSubtitleCues(Landroid/view/View;Ljava/util/List;)Ljava/util/List;
+                        move-result-object p1
+                    """.trimIndent(),
+                )
+                subtitleCuesHooked++
             }
 
             // 1. Locate JSON-backed SubtitlePreference implementation (o.laL)
@@ -252,5 +299,8 @@ val customSubtitleStylePatch = bytecodePatch(
             throw PatchException("Netflix subtitle TextStyle factory method not found")
         }
         applyNetflixDefault("nf_subtitle_pref_class", prefClass)
+        if (resolvedCueTextField.isNotEmpty()) {
+            applyNetflixDefault("nf_cue_text_field", resolvedCueTextField)
+        }
     }
 }

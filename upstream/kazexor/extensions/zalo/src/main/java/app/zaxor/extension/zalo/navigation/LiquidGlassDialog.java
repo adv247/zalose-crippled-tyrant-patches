@@ -68,9 +68,10 @@ public final class LiquidGlassDialog {
     private static final float SELECTED_WEIGHT = 1.7f;
     private static final float MAX_HEIGHT_FRACTION = 0.86f;
 
-    /** Visual order in the segmented preset selector (flagship iOS 27.3 RC first). */
+    /** Visual order in the segmented preset selector (flagship iOS 27.3 RC + iOS 26 Floating first). */
     private static final int[] PRESET_ORDER = {
         GlassConfig.PRESET_IOS27_RC,
+        GlassConfig.PRESET_IOS26_FLOATING,
         GlassConfig.PRESET_CLEAR,
         GlassConfig.PRESET_BALANCED,
         GlassConfig.PRESET_FROSTED,
@@ -218,7 +219,7 @@ public final class LiquidGlassDialog {
         pill.setBackdropSource(backdrop);
         pill.setBackdropBaseColor(section);
         pill.setDynamicBackground(true);
-        LiquidGlassNav.applyLook(pill, context, draft, dark);
+        LiquidGlassNav.applyPrismLook(pill, context, draft, dark);
         LiquidGlassNav.applyThemeEdge(pill, dark);
 
         FakeTabBar bar = new FakeTabBar(context, s.tabs, textColor, accent);
@@ -226,7 +227,7 @@ public final class LiquidGlassDialog {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         try {
             indicator = GlassTabIndicator.attach(pill, bar, backdrop, section, dark);
-            if (indicator != null) indicator.applyConfig(draft);
+            if (indicator != null) indicator.applyConfig(draft, true);
         } catch (RuntimeException | LinkageError failure) {
             ZaxorLog.swallowedOnce(Patch.LIQUID_GLASS_NAVIGATION_BAR, TAG, "preview indicator failed", failure);
         }
@@ -375,6 +376,13 @@ public final class LiquidGlassDialog {
     private void apply() {
         try {
             draft.save(context);
+            if (ChatScreenGlass.isSoftBlurEnabled(context) && (draft.refractDp > 0 || draft.dispersion > 0)) {
+                app.zaxor.extension.zalo.settings.ZaxorPrefs.of(context).edit()
+                    .putBoolean(app.zaxor.extension.zalo.settings.ZaxorPrefs.LIQUID_GLASS_SOFT_BLUR, false)
+                    .apply();
+                ChatScreenGlass.refreshAll(context);
+                app.zaxor.extension.zalo.messages.InboxFilter.refreshGlassTheme(context);
+            }
             LiquidGlassNav.applyConfig(context);
             ZaxorLog.i(Patch.LIQUID_GLASS_NAVIGATION_BAR, TAG, "look applied: preset=" + draft.preset()
                 + " blur=" + draft.blurDp + " refract=" + draft.refractDp + " tint=" + draft.tintLight + "/" + draft.tintDark
@@ -394,8 +402,8 @@ public final class LiquidGlassDialog {
     private void refresh(boolean controls) {
         binding = true;
         try {
-            LiquidGlassNav.applyLook(pill, context, draft, dark);
-            if (indicator != null) indicator.applyConfig(draft);
+            LiquidGlassNav.applyPrismLook(pill, context, draft, dark);
+            if (indicator != null) indicator.applyConfig(draft, true);
             int preset = draft.preset();
             styleHeader.setText(preset >= 0 && preset < s.presets.length ? s.style : s.style + " · " + s.custom);
             for (int slot = 0; slot < presetButtons.length; slot++) {
@@ -657,8 +665,8 @@ public final class LiquidGlassDialog {
             run = vi ? "Nội dung chạy" : "Moving content";
             style = vi ? "Kiểu" : "Style";
             presets = vi
-                ? new String[] { "Trong", "Cân bằng", "Mờ", "iOS 27.3 RC" }
-                : new String[] { "Clear", "Balanced", "Frosted", "iOS 27.3 RC" };
+                ? new String[] { "Trong", "Cân bằng", "Mờ", "iOS 27.3 RC", "iOS 26 Nổi" }
+                : new String[] { "Clear", "Balanced", "Frosted", "iOS 27.3 RC", "iOS 26 Float" };
             custom = vi ? "Tuỳ chỉnh" : "Custom";
             look = vi ? "Thông số" : "Look";
             blur = vi ? "Độ mờ nền" : "Background blur";

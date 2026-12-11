@@ -9,7 +9,7 @@
 <!-- SECONDARY:START -->
 | Repo | Latest commit |
 |---|---|
-| Nezumi-2711/morphe-patches | af0f0bda1c57c952abe45a189f16460ffe2e789c |
+| Nezumi-2711/morphe-patches | f15afcaf2d6e0edab9492da76c843b0859a0a785 |
 | zeldrisho/morphe-patches | 7503e6fe0ae1147cbefa50466392f2f57f3c4a87 |
 | mnhqngl/quang-patches | 596c0b30ec08223b4d445ecedfc8e18e080c95a2 |
 | rustybrozen/anhpan-patches | 6682552142777a4ebebed26b54cfab9ccd0c3dd2 |

@@ -12,12 +12,15 @@
 package app.zaxor.patches.locket.settings
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceXml
 import app.morphe.patcher.patch.stringOption
+import app.morphe.patcher.util.smali.ExternalLabel
 import app.zaxor.patches.locket.network.spoofFirebaseCertPatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
@@ -30,6 +33,7 @@ import app.zaxor.patches.locket.shared.LOCKET_PATCHES_SETTINGS_CLASS
 import app.zaxor.patches.locket.shared.LOCKET_RESULT_ACTIVITY_NAME
 import app.zaxor.patches.locket.shared.LocketBundleSession
 import app.zaxor.patches.locket.shared.MAIN_ACTIVITY_CLASS
+import app.zaxor.patches.locket.shared.RN_INTENT_MODULE_CLASS
 import app.zaxor.patches.locket.shared.VOLUME_BUTTON_MODULE_CLASS
 import app.zaxor.patches.locket.shared.ensureActivity
 import app.zaxor.patches.locket.shared.ensureMainActivityTouchHooked
@@ -58,12 +62,7 @@ import app.zaxor.patches.locket.shared.smaliRegisterName
  * all dependent patches' queued Hermes mutations in a single `finalize` bundle write.
  * Constraint: Base dependency of all toggleable patches; requires `spoofFirebaseCertPatch`.
  */
-@Suppress("unused")
-val locketSettingsMenuPatch = patch(
-    name = "Settings menu",
-    description = "Adds a Locket-styled 'Locket Patches' bottom sheet inside Locket's Support settings to toggle patches live or on restart, plus a master Pause all patches switch.",
-    default = true,
-) {
+internal val locketSettingsMenuPatch = patch {
     compatibleWith(COMPATIBILITY_LOCKET)
     category(CATEGORY_SETTINGS)
 
@@ -143,6 +142,58 @@ val locketSettingsMenuPatch = patch(
             "invoke-static {$regName}, $LOCKET_PATCHES_RUNTIME_CLASS->addConfigConstants(Ljava/util/Map;)V",
         )
 
+        // Intercept internal `com.locket.locket://x/...` deep links directly inside React Native's
+        // IntentModule BEFORE Android's implicit ACTION_VIEW intent dispatch, preventing Android 16/17+
+        // and One UI 9 Safer Intents / activity-alias restrictions from silently dropping Settings taps.
+        val intentModuleClass = mutableClassDefBy(RN_INTENT_MODULE_CLASS)
+        val openUrlMethod = intentModuleClass.methods.firstOrNull { method ->
+            method.name == "openURL" &&
+                method.returnType == "V" &&
+                method.parameterTypes.size == 2 &&
+                method.parameterTypes[0].toString() == "Ljava/lang/String;" &&
+                method.parameterTypes[1].toString() == "Lcom/facebook/react/bridge/Promise;" &&
+                method.implementation != null
+        } ?: throw PatchException(
+            "Could not locate openURL(String, Promise)V on $RN_INTENT_MODULE_CLASS.",
+        )
+        if (openUrlMethod.localRegisterCount() < 1) {
+            throw PatchException("$RN_INTENT_MODULE_CLASS->openURL needs >= 1 local register.")
+        }
+        openUrlMethod.addInstructionsWithLabels(
+            0,
+            """
+                invoke-static {p0, p1, p2}, $LOCKET_PATCHES_ENTRY_CLASS->interceptOpenUrl(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/Object;)Z
+                move-result v0
+                if-eqz v0, :zaxor_allow_open_url
+                return-void
+            """.trimIndent(),
+            ExternalLabel("zaxor_allow_open_url", openUrlMethod.getInstruction(0)),
+        )
+
+        val canOpenUrlMethod = intentModuleClass.methods.firstOrNull { method ->
+            method.name == "canOpenURL" &&
+                method.returnType == "V" &&
+                method.parameterTypes.size == 2 &&
+                method.parameterTypes[0].toString() == "Ljava/lang/String;" &&
+                method.parameterTypes[1].toString() == "Lcom/facebook/react/bridge/Promise;" &&
+                method.implementation != null
+        } ?: throw PatchException(
+            "Could not locate canOpenURL(String, Promise)V on $RN_INTENT_MODULE_CLASS.",
+        )
+        if (canOpenUrlMethod.localRegisterCount() < 1) {
+            throw PatchException("$RN_INTENT_MODULE_CLASS->canOpenURL needs >= 1 local register.")
+        }
+        canOpenUrlMethod.addInstructionsWithLabels(
+            0,
+            """
+                invoke-static {p1, p2}, $LOCKET_PATCHES_ENTRY_CLASS->interceptCanOpenUrl(Ljava/lang/String;Ljava/lang/Object;)Z
+                move-result v0
+                if-eqz v0, :zaxor_allow_can_open_url
+                return-void
+            """.trimIndent(),
+            ExternalLabel("zaxor_allow_can_open_url", canOpenUrlMethod.getInstruction(0)),
+        )
+
         // Tagged JS->Native bridge over VolumeButtonModule (0 local registers required on both methods).
         val volumeModuleClass = mutableClassDefBy(VOLUME_BUTTON_MODULE_CLASS)
         val addListenerMethod = volumeModuleClass.methods.firstOrNull { method ->
@@ -191,7 +242,7 @@ val locketSettingsMenuPatch = patch(
         }
 
         queueBundleMutations(
-            "Settings menu",
+            "Aurora X0R settings hub",
             HermesMutation.RemoteConfigReturnConst(
                 functionName = "betaFeaturesEnabled",
                 getterMethodName = "getBoolean",

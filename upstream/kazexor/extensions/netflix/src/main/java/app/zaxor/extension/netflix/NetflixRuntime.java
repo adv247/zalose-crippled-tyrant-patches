@@ -9,10 +9,18 @@
 // extensions/netflix/src/main/java/app/zaxor/extension/netflix/NetflixRuntime.java
 package app.zaxor.extension.netflix;
 
+import app.zaxor.aurora.AuroraReflectCache;
 import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanSettings;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
@@ -93,8 +101,11 @@ public final class NetflixRuntime {
     private static volatile Runnable sleepFadeRunnable;
     private static volatile long sleepTimerEndElapsedMs;
     private static volatile boolean sleepAtEndOfEpisode;
+    private static volatile int sleepRemainingEpisodes;
     private static volatile int sleepFadeOriginalVolume = -1;
     private static volatile int sleepFadeGeneration;
+    private static volatile WeakReference<Object> activeVideoContainerRef;
+    private static volatile WeakReference<View> activeVideoChildRef;
     private static volatile long lastBackPressElapsedMs;
     private static volatile long allowExitUntilElapsedMs;
     private static final Set<String> REGISTERED_BROWSE_ACTIVITIES =
@@ -144,10 +155,10 @@ public final class NetflixRuntime {
         if (!nativeLoaded) {
             nativeLoaded = true;
             try {
-                System.loadLibrary("nfkill");
-                NetflixLogger.info("Loaded libnfkill.so (non-root tamper bypass)");
+                System.loadLibrary("kxguard");
+                NetflixLogger.info("Loaded libkxguard.so (KazeXor clean-room W^X guard)");
             } catch (Throwable t) {
-                NetflixLogger.error("Failed to load libnfkill.so", t);
+                NetflixLogger.error("Failed to load libkxguard.so", t);
             }
         }
     }
@@ -160,6 +171,8 @@ public final class NetflixRuntime {
         } catch (Throwable ignored) {
         }
         NetflixSettings.init(context);
+        NetflixSubtitleCleaner.configureCueTextField(NetflixSettings.getCueTextFieldName());
+        NetflixSpoilerGuard.configureEpisodeFields(NetflixSettings.getEpisodeFieldsPacked());
         NetflixLifecycleController.register(context);
         NetflixDeviceAudioProfile.register(context);
         NetflixNoisyGuard.register(context);
@@ -184,7 +197,10 @@ public final class NetflixRuntime {
     }
 
     public static boolean onPlayerDispatchKeyEvent(Activity activity, KeyEvent event) {
-        return NetflixVolumeKeySeek.onDispatchKeyEvent(activity, event);
+        if (NetflixVolumeKeySeek.onDispatchKeyEvent(activity, event)) {
+            return true;
+        }
+        return NetflixKeyMapper.onDispatchKeyEvent(activity, event);
     }
 
     // ---------------------------------------------------------------- Playback & Player Hooks
@@ -285,16 +301,21 @@ public final class NetflixRuntime {
             }
             float current = 1.0f;
             if (getMethodName != null && !getMethodName.isEmpty()) {
-                Method gm = session.getClass().getMethod(getMethodName);
-                Object r = gm.invoke(session);
-                if (r instanceof Float) {
-                    current = (Float) r;
+                Method gm = findCachedPublicMethod(session.getClass(), getMethodName);
+                if (gm != null) {
+                    Object r = gm.invoke(session);
+                    if (r instanceof Float) {
+                        current = (Float) r;
+                    }
                 }
             }
             if (Math.abs(current - 1.0f) > 0.02f) {
                 return;
             }
-            Method sm = session.getClass().getMethod(setMethodName, float.class);
+            Method sm = findCachedPublicMethod(session.getClass(), setMethodName, float.class);
+            if (sm == null) {
+                return;
+            }
             sm.invoke(session, target);
             String sig = "speed:" + target;
             if (!sig.equals(lastSpeedApplyLog)) {
@@ -303,6 +324,31 @@ public final class NetflixRuntime {
             }
         } catch (Throwable t) {
             NetflixLogger.error("applyPersistentSpeedIfNeeded failed", t);
+        }
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, Method> REFLECT_METHOD_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static Method findCachedPublicMethod(Class<?> cls, String name, Class<?>... params) {
+        if (cls == null || name == null || name.isEmpty()) {
+            return null;
+        }
+        StringBuilder key = new StringBuilder(cls.getName()).append('#').append(name);
+        for (Class<?> p : params) {
+            key.append(':').append(p.getName());
+        }
+        String cacheKey = key.toString();
+        Method cached = REFLECT_METHOD_CACHE.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            Method resolved = cls.getMethod(name, params);
+            Method prev = REFLECT_METHOD_CACHE.putIfAbsent(cacheKey, resolved);
+            return prev != null ? prev : resolved;
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
@@ -319,7 +365,10 @@ public final class NetflixRuntime {
             return false;
         }
         try {
-            Method sm = session.getClass().getMethod(methodName, float.class);
+            Method sm = findCachedPublicMethod(session.getClass(), methodName, float.class);
+            if (sm == null) {
+                return false;
+            }
             sm.invoke(session, speed);
             NetflixLogger.info("Applied live playback speed: " + speed + "x");
             return true;
@@ -363,16 +412,22 @@ public final class NetflixRuntime {
     private static boolean hasSupportFragmentBackStack(Object fm, int depth) {
         if (fm == null || depth > 4) return false;
         try {
-            Object cnt = fm.getClass().getMethod("getBackStackEntryCount").invoke(fm);
-            if (cnt instanceof Integer && ((Integer) cnt) > 0) return true;
-            Object frags = fm.getClass().getMethod("getFragments").invoke(fm);
+            Method countMethod = findCachedPublicMethod(fm.getClass(), "getBackStackEntryCount");
+            if (countMethod != null) {
+                Object cnt = countMethod.invoke(fm);
+                if (cnt instanceof Integer && ((Integer) cnt) > 0) return true;
+            }
+            Method fragsMethod = findCachedPublicMethod(fm.getClass(), "getFragments");
+            Object frags = fragsMethod != null ? fragsMethod.invoke(fm) : null;
             if (frags instanceof List) {
                 for (Object f : (List<?>) frags) {
                     if (f == null) continue;
                     try {
-                        Object visible = f.getClass().getMethod("isVisible").invoke(f);
+                        Method visMethod = findCachedPublicMethod(f.getClass(), "isVisible");
+                        Object visible = visMethod != null ? visMethod.invoke(f) : null;
                         if (!Boolean.TRUE.equals(visible)) continue;
-                        Object childFm = f.getClass().getMethod("getChildFragmentManager").invoke(f);
+                        Method childFmMethod = findCachedPublicMethod(f.getClass(), "getChildFragmentManager");
+                        Object childFm = childFmMethod != null ? childFmMethod.invoke(f) : null;
                         if (hasSupportFragmentBackStack(childFm, depth + 1)) return true;
                     } catch (Throwable ignored) {}
                 }
@@ -393,7 +448,8 @@ public final class NetflixRuntime {
             if (m != null) {
                 Object disp = m.invoke(activity);
                 if (disp != null) {
-                    Object has = disp.getClass().getMethod("hasEnabledCallbacks").invoke(disp);
+                    Method hasEnabled = findCachedPublicMethod(disp.getClass(), "hasEnabledCallbacks");
+                    Object has = hasEnabled != null ? hasEnabled.invoke(disp) : null;
                     if (Boolean.TRUE.equals(has)) return true;
                 }
             }
@@ -654,6 +710,7 @@ public final class NetflixRuntime {
         int clamped = Math.min(240, minutes);
         sleepFadeGeneration++;
         sleepAtEndOfEpisode = false;
+        sleepRemainingEpisodes = 0;
         restoreFadeVolumeIfNeeded();
         long delayMs = clamped * 60_000L;
         sleepTimerEndElapsedMs = monotonicNowMs() + delayMs;
@@ -666,21 +723,52 @@ public final class NetflixRuntime {
     }
 
     public static void startSleepAtEndOfEpisode() {
+        startSleepAfterEpisodes(1);
+    }
+
+    public static void startSleepAfterEpisodes(int episodeCount) {
+        if (episodeCount <= 0) {
+            cancelSleepTimer();
+            return;
+        }
+        int clamped = Math.min(5, episodeCount);
         cancelSleepTimer();
         sleepAtEndOfEpisode = true;
+        sleepRemainingEpisodes = clamped;
         NetflixPlayerToolbox.refreshActivePlayerUi();
-        NetflixLogger.info("Sleep timer armed for End of Episode");
+        NetflixLogger.info("Sleep timer armed for " + clamped + " episode(s)");
+    }
+
+    public static int getSleepRemainingEpisodes() {
+        return sleepAtEndOfEpisode ? Math.max(1, sleepRemainingEpisodes) : 0;
     }
 
     public static boolean isSleepAtEndOfEpisode() {
-        return sleepAtEndOfEpisode;
+        return sleepAtEndOfEpisode && sleepRemainingEpisodes > 0;
     }
 
     public static boolean consumeEndOfEpisodeSleepTimer() {
-        if (!sleepAtEndOfEpisode) {
+        if (!sleepAtEndOfEpisode || sleepRemainingEpisodes <= 0) {
+            return false;
+        }
+        if (sleepRemainingEpisodes > 1) {
+            sleepRemainingEpisodes--;
+            final int rem = sleepRemainingEpisodes;
+            NetflixPlayerToolbox.refreshActivePlayerUi();
+            Context ctx = NetflixSettings.getAppContext();
+            if (ctx != null) {
+                try {
+                    Toast.makeText(ctx,
+                            NetflixI18n.t("Hẹn giờ ngủ: còn " + rem + " tập nữa.",
+                                    "Sleep Timer: " + rem + " episode(s) remaining."),
+                            Toast.LENGTH_SHORT).show();
+                } catch (Throwable ignored) {
+                }
+            }
             return false;
         }
         sleepAtEndOfEpisode = false;
+        sleepRemainingEpisodes = 0;
         executeSleepStop();
         return true;
     }
@@ -694,6 +782,7 @@ public final class NetflixRuntime {
     public static void cancelSleepTimer() {
         sleepFadeGeneration++;
         sleepAtEndOfEpisode = false;
+        sleepRemainingEpisodes = 0;
         sleepTimerEndElapsedMs = 0L;
         NetflixSettings.setSleepTimerMinutes(0);
         NetflixSettings.setSleepTimerEndMs(0L);
@@ -824,6 +913,7 @@ public final class NetflixRuntime {
     private static void executeSleepStop() {
         sleepFadeGeneration++;
         sleepAtEndOfEpisode = false;
+        sleepRemainingEpisodes = 0;
         sleepTimerEndElapsedMs = 0L;
         NetflixSettings.setSleepTimerMinutes(0);
         NetflixSettings.setSleepTimerEndMs(0L);
@@ -929,7 +1019,7 @@ public final class NetflixRuntime {
                 if (hideGames && isGamesRowText(lower)) {
                     continue;
                 }
-                if (declutter && isDeclutteredRowText(lower)) {
+                if (declutter && (isDeclutteredRowText(lower) || isBlacklistedHomeItem(item, lower))) {
                     continue;
                 }
                 filtered.add(item);
@@ -959,7 +1049,8 @@ public final class NetflixRuntime {
         }
         try {
             String lower = extractRowTypeDescriptor(item);
-            boolean hide = (hideGames && isGamesRowText(lower)) || (declutter && isDeclutteredRowText(lower));
+            boolean hide = (hideGames && isGamesRowText(lower))
+                    || (declutter && (isDeclutteredRowText(lower) || isBlacklistedHomeItem(item, lower)));
             if (hide) {
                 String sig = "hide:" + lower;
                 if (!sig.equals(lastHomeFilterLog)) {
@@ -1000,7 +1091,7 @@ public final class NetflixRuntime {
         try {
             Object fragment = extractPinotSectionFragment(pinotNode);
             if (fragment == null) {
-                return false;
+                return declutter && NetflixHomeFeedGuard.shouldHidePinotEntityNode(pinotNode);
             }
             Method classifier = pinotClassifyMethod;
             if (classifier == null) {
@@ -1016,7 +1107,8 @@ public final class NetflixRuntime {
             String lower = (strVal != null && !strVal.isEmpty())
                     ? (name + " " + strVal.toLowerCase(Locale.US))
                     : name;
-            boolean hide = (hideGames && isGamesRowText(lower)) || (declutter && isDeclutteredRowText(lower));
+            boolean hide = (hideGames && isGamesRowText(lower))
+                    || (declutter && (isDeclutteredRowText(lower) || isBlacklistedHomeItem(pinotNode, lower)));
             if (hide) {
                 String sig = "pinot:" + lower;
                 if (!sig.equals(lastHomeFilterLog)) {
@@ -1040,8 +1132,11 @@ public final class NetflixRuntime {
                 return;
             }
             try {
-                Class<?> outer = Class.forName(
+                Class<?> outer = AuroraReflectCache.findClass(
                         "com.netflix.mediaclient.ui.home.impl.repository.graphql.transformers.depp.GraphQLLomoOnDepp");
+                if (outer == null) {
+                    return;
+                }
                 for (Class<?> inner : outer.getDeclaredClasses()) {
                     for (Method m : inner.getDeclaredMethods()) {
                         if (!java.lang.reflect.Modifier.isStatic(m.getModifiers())) {
@@ -1328,12 +1423,27 @@ public final class NetflixRuntime {
             return true;
         }
         if (NetflixSettings.isHideTrendingClips()
-                && (lower.contains("verticalclipsinglemodule") || lower.contains("vertical_clip_single_module")
-                || lower.contains("trendingnow") || lower.contains("trending_now")
-                || lower.contains("gobehindthescenes") || lower.contains("behind_the_scenes"))) {
+                && NetflixHomeFeedGuard.isExpandedClipsRowText(lower)) {
+            return true;
+        }
+        if (NetflixSettings.isHidePodcasts()
+                && NetflixHomeFeedGuard.isPodcastRowText(lower)) {
             return true;
         }
         return false;
+    }
+
+    private static boolean isBlacklistedHomeItem(Object item, String lowerType) {
+        String bl = NetflixSettings.getHomeBlacklistKeywords();
+        if (bl == null || bl.trim().isEmpty()) {
+            return false;
+        }
+        if (lowerType != null && (lowerType.contains("continuewatching") || lowerType.contains("continue_watching")
+                || lowerType.contains("mylist") || lowerType.contains("my_list"))) {
+            return false;
+        }
+        String title = NetflixHomeFeedGuard.extractRowTitleSafe(item);
+        return NetflixHomeFeedGuard.matchesBlacklist(title, bl);
     }
 
     // ---------------------------------------------------------------- Wave 2: Codecs, Offline, Gestures & Screenshots
@@ -1964,6 +2074,53 @@ public final class NetflixRuntime {
         }
     }
 
+    /**
+     * Direct replacement for {@link NetworkCapabilities#hasTransport(int)} handling all registers
+     * (including {@code v16+}) and both constant and dynamic transport type arguments.
+     */
+    public static boolean hasNetworkTransport(NetworkCapabilities caps, int transportType) {
+        boolean raw = false;
+        if (caps != null) {
+            try {
+                raw = caps.hasTransport(transportType);
+            } catch (Throwable ignored) {
+                raw = false;
+            }
+        }
+        return evaluateNetworkTransport(transportType, raw, shouldHideVpn(), shouldSpoofWifi());
+    }
+
+    /** Pure deterministic transport policy evaluator (unit-tested on JVM). */
+    static boolean evaluateNetworkTransport(
+            int transportType,
+            boolean rawHasTransport,
+            boolean hideVpn,
+            boolean spoofWifi
+    ) {
+        if (transportType == NetworkCapabilities.TRANSPORT_VPN) {
+            return rawHasTransport && !hideVpn;
+        }
+        if (transportType == NetworkCapabilities.TRANSPORT_WIFI) {
+            return rawHasTransport || spoofWifi;
+        }
+        if (transportType == NetworkCapabilities.TRANSPORT_CELLULAR) {
+            return rawHasTransport && !spoofWifi;
+        }
+        return rawHasTransport;
+    }
+
+    public static int filterForcedUpdateInt(int original) {
+        return shouldBypassForcedUpdate() ? 0 : original;
+    }
+
+    public static int filterMaxAppLifeDays(int original) {
+        return shouldBypassForcedUpdate() ? Integer.MAX_VALUE : original;
+    }
+
+    public static boolean filterForcedUpdateBool(boolean original) {
+        return !shouldBypassForcedUpdate() && original;
+    }
+
     public static boolean isVpnInterfaceName(String name) {
         if (name == null) {
             return false;
@@ -2015,6 +2172,102 @@ public final class NetflixRuntime {
             return tm == null ? Collections.emptyList() : tm.getAllCellInfo();
         } catch (Throwable ignored) {
             return Collections.emptyList();
+        }
+    }
+
+    private static boolean shouldBlockBluetoothScan() {
+        return NetflixSettings.isActive(NetflixPatchFeature.HIDE_DEVICE_IDS)
+                && NetflixSettings.isBlockBluetoothScan();
+    }
+
+    public static Set<BluetoothDevice> getBluetoothBondedDevices(BluetoothAdapter adapter) {
+        if (shouldBlockBluetoothScan()) {
+            return Collections.emptySet();
+        }
+        try {
+            return adapter == null ? Collections.<BluetoothDevice>emptySet() : adapter.getBondedDevices();
+        } catch (Throwable ignored) {
+            return Collections.emptySet();
+        }
+    }
+
+    public static boolean startBluetoothDiscovery(BluetoothAdapter adapter) {
+        if (shouldBlockBluetoothScan()) {
+            return false;
+        }
+        try {
+            return adapter != null && adapter.startDiscovery();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    public static boolean startBluetoothLeScan(BluetoothAdapter adapter, BluetoothAdapter.LeScanCallback cb) {
+        if (shouldBlockBluetoothScan()) {
+            return false;
+        }
+        try {
+            return adapter != null && adapter.startLeScan(cb);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    public static boolean startBluetoothLeScanUuids(
+            BluetoothAdapter adapter,
+            java.util.UUID[] uuids,
+            BluetoothAdapter.LeScanCallback cb
+    ) {
+        if (shouldBlockBluetoothScan()) {
+            return false;
+        }
+        try {
+            return adapter != null && adapter.startLeScan(uuids, cb);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static void startBleScanner(BluetoothLeScanner scanner, ScanCallback cb) {
+        if (shouldBlockBluetoothScan() || scanner == null) {
+            return;
+        }
+        try {
+            scanner.startScan(cb);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void startBleScannerFiltered(
+            BluetoothLeScanner scanner,
+            List<ScanFilter> filters,
+            ScanSettings settings,
+            ScanCallback cb
+    ) {
+        if (shouldBlockBluetoothScan() || scanner == null) {
+            return;
+        }
+        try {
+            scanner.startScan(filters, settings, cb);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static int startBleScannerPending(
+            BluetoothLeScanner scanner,
+            List<ScanFilter> filters,
+            ScanSettings settings,
+            PendingIntent callbackIntent
+    ) {
+        if (shouldBlockBluetoothScan() || scanner == null) {
+            return 0;
+        }
+        try {
+            return scanner.startScan(filters, settings, callbackIntent);
+        } catch (Throwable ignored) {
+            return 0;
         }
     }
 
@@ -2233,9 +2486,14 @@ public final class NetflixRuntime {
             return null;
         }
         try {
-            Class<?> cls = Class.forName(playerListFactoryClass);
-            Method m = cls.getMethod(playerListFactoryMethod, Object[].class);
-            m.setAccessible(true);
+            Class<?> cls = AuroraReflectCache.findClass(playerListFactoryClass);
+            Method m = AuroraReflectCache.findPublicMethod(cls, playerListFactoryMethod, Object[].class);
+            if (m == null) {
+                m = AuroraReflectCache.findMethod(cls, playerListFactoryMethod, Object[].class);
+            }
+            if (m == null) {
+                return null;
+            }
             cachedPlayerListFactory = m;
             return m;
         } catch (Throwable t) {
@@ -2244,26 +2502,80 @@ public final class NetflixRuntime {
         }
     }
 
+    public static float computeVideoZoomScale(int zoomPct) {
+        if (zoomPct <= 0 || zoomPct == 100) {
+            return 1.0f;
+        }
+        return Math.max(1.0f, Math.min(1.35f, zoomPct / 100.0f));
+    }
+
     public static void onVideoViewAdded(Object container, View child) {
+        if (child instanceof SurfaceView) {
+            NetflixCinemaHud.registerSurfaceView((SurfaceView) child);
+        }
+        if (container != null && child instanceof SurfaceView) {
+            activeVideoContainerRef = new WeakReference<>(container);
+            activeVideoChildRef = new WeakReference<>(child);
+        }
         if (container == null || !(child instanceof SurfaceView) || !NetflixSettings.isActive(NetflixPatchFeature.DEFAULT_VIDEO_ZOOM)) {
             return;
         }
+        applyVideoZoomTo(container, child, NetflixSettings.getVideoZoomPercent());
+    }
+
+    public static void applyActiveVideoZoom() {
+        final Object container = activeVideoContainerRef != null ? activeVideoContainerRef.get() : null;
+        final View child = activeVideoChildRef != null ? activeVideoChildRef.get() : null;
+        if (container == null) {
+            return;
+        }
+        final int targetPct = NetflixSettings.isActive(NetflixPatchFeature.DEFAULT_VIDEO_ZOOM)
+                ? NetflixSettings.getVideoZoomPercent()
+                : 100;
         try {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    applyVideoZoomTo(container, child, targetPct);
+                }
+            });
+        } catch (Throwable ignored) {
+            applyVideoZoomTo(container, child, targetPct);
+        }
+    }
+
+    private static void applyVideoZoomTo(Object container, View child, int zoomPct) {
+        if (container == null) return;
+        try {
+            boolean useStockFill = zoomPct <= 0;
             Method m = cachedSetZoomMethod;
             if (m == null || !m.getDeclaringClass().isInstance(container)) {
-                m = container.getClass().getMethod("setZoom", boolean.class);
-                m.setAccessible(true);
-                cachedSetZoomMethod = m;
+                m = AuroraReflectCache.findPublicMethod(container.getClass(), "setZoom", boolean.class);
+                if (m != null) {
+                    cachedSetZoomMethod = m;
+                }
             }
-            m.invoke(container, Boolean.TRUE);
-            NetflixLogger.info("Applied default fill-screen video zoom");
+            if (m != null) {
+                m.invoke(container, Boolean.valueOf(useStockFill));
+            }
+            float scale = useStockFill ? 1.0f : computeVideoZoomScale(zoomPct);
+            View targetView = container instanceof View ? (View) container : child;
+            if (targetView != null) {
+                targetView.setScaleX(scale);
+                targetView.setScaleY(scale);
+            }
+            NetflixLogger.info("Applied video zoom mode=" + NetflixCinemaHud.formatZoomLabel(zoomPct));
         } catch (Throwable t) {
-            NetflixLogger.error("onVideoViewAdded setZoom failed", t);
+            NetflixLogger.error("applyVideoZoomTo failed", t);
         }
     }
 
     public static int filterCellularBitrateCap(int originalKbps) {
         if (NetflixSettings.isActive(NetflixPatchFeature.REMOVE_BITRATE_CAP)) {
+            int manualCeiling = NetflixSettings.getManualBitrateCeilingKbps();
+            if (manualCeiling > 0) {
+                return manualCeiling;
+            }
             return Math.max(originalKbps, 20000);
         }
         return originalKbps;
@@ -2401,7 +2713,32 @@ public final class NetflixRuntime {
             return currentSub;
         }
         String prefSub = NetflixSettings.getPrefSubLang();
-        if ("default".equals(prefSub) || subtitles == null || subtitles.isEmpty() || langSubCodeMethod.isEmpty()) {
+        if (subtitles == null || subtitles.isEmpty() || langSubCodeMethod.isEmpty()) {
+            return currentSub;
+        }
+        if ("default".equals(prefSub)) {
+            // Even when keeping Netflix's default language, prefer clean non-CC/SDH track over CLOSED_CAPTION_SUBTITLE
+            if (currentSub != null && NetflixSettings.isPreferNonSdh()) {
+                try {
+                    String curType = readEnumNameMethodSafe(currentSub, langSubTrackTypeMethod);
+                    if ("CLOSED_CAPTION_SUBTITLE".equals(curType)) {
+                        String curCode = readStringMethodSafe(currentSub, langSubCodeMethod);
+                        if (curCode != null && !curCode.isEmpty()) {
+                            for (Object sub : subtitles) {
+                                if (sub == null || sub == currentSub) continue;
+                                String t = readEnumNameMethodSafe(sub, langSubTrackTypeMethod);
+                                String c = readStringMethodSafe(sub, langSubCodeMethod);
+                                if ("PRIMARY_SUBTITLE".equals(t) && matchesLanguageTag(c, curCode)
+                                        && isSubtitleCompatible(selectedAudio, sub)) {
+                                    NetflixLogger.info("Upgraded subtitle from CC/SDH to clean PRIMARY (" + curCode + ")");
+                                    return sub;
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
             return currentSub;
         }
         try {
@@ -2476,7 +2813,7 @@ public final class NetflixRuntime {
             return currentSub;
         }
         String prefSub = NetflixSettings.getPrefSubLang();
-        if ("default".equals(prefSub)) {
+        if ("default".equals(prefSub) && !NetflixSettings.isPreferNonSdh()) {
             return currentSub;
         }
         List<?> subtitles = readListFieldSafe(langMgr, langSubsListField);
@@ -2486,17 +2823,8 @@ public final class NetflixRuntime {
     }
 
     private static List<?> readListFieldSafe(Object obj, String fieldName) {
-        if (obj == null || fieldName == null || fieldName.isEmpty()) {
-            return null;
-        }
-        try {
-            Field f = obj.getClass().getDeclaredField(fieldName);
-            f.setAccessible(true);
-            Object v = f.get(obj);
-            return v instanceof List<?> ? (List<?>) v : null;
-        } catch (Throwable ignored) {
-            return null;
-        }
+        Object v = AuroraReflectCache.readField(obj, fieldName);
+        return v instanceof List<?> ? (List<?>) v : null;
     }
 
     private static boolean isSubtitleCompatible(Object audioTrack, Object subTrack) {
@@ -2518,9 +2846,11 @@ public final class NetflixRuntime {
     }
 
     private static String readStringFieldSafe(Class<?> cls, Object obj, String name) {
+        Field f = AuroraReflectCache.findField(cls, name);
+        if (f == null) {
+            return null;
+        }
         try {
-            Field f = cls.getDeclaredField(name);
-            f.setAccessible(true);
             Object v = f.get(obj);
             return v instanceof String ? (String) v : null;
         } catch (Throwable ignored) {
@@ -2529,12 +2859,11 @@ public final class NetflixRuntime {
     }
 
     private static int readIntFieldSafe(Class<?> cls, Object obj, String name, int fallback) {
-        if (name == null || name.isEmpty()) {
+        Field f = AuroraReflectCache.findField(cls, name);
+        if (f == null) {
             return fallback;
         }
         try {
-            Field f = cls.getDeclaredField(name);
-            f.setAccessible(true);
             return f.getInt(obj);
         } catch (Throwable ignored) {
             return fallback;
@@ -2542,28 +2871,16 @@ public final class NetflixRuntime {
     }
 
     private static String readStringMethodSafe(Object obj, String methodName) {
-        try {
-            Method m = obj.getClass().getMethod(methodName);
-            m.setAccessible(true);
-            Object v = m.invoke(obj);
-            return v instanceof String ? (String) v : null;
-        } catch (Throwable ignored) {
-            return null;
-        }
+        Object v = AuroraReflectCache.invoke(obj, methodName);
+        return v instanceof String ? (String) v : null;
     }
 
     private static String readEnumNameMethodSafe(Object obj, String methodName) {
         if (methodName == null || methodName.isEmpty()) {
             return "";
         }
-        try {
-            Method m = obj.getClass().getMethod(methodName);
-            m.setAccessible(true);
-            Object v = m.invoke(obj);
-            return v == null ? "" : v.toString();
-        } catch (Throwable ignored) {
-            return "";
-        }
+        Object v = AuroraReflectCache.invoke(obj, methodName);
+        return v == null ? "" : v.toString();
     }
 
     public static boolean shouldDisableHaptics() {
@@ -2607,12 +2924,18 @@ public final class NetflixRuntime {
             try {
                 Method m = cachedVibrateAttrsMethod;
                 if (m == null) {
-                    Class<?> attrsClass = Class.forName("android.os.VibrationAttributes");
-                    m = Vibrator.class.getMethod("vibrate", VibrationEffect.class, attrsClass);
-                    cachedVibrateAttrsMethod = m;
+                    Class<?> attrsClass = AuroraReflectCache.findClass("android.os.VibrationAttributes");
+                    m = attrsClass != null
+                            ? AuroraReflectCache.findPublicMethod(Vibrator.class, "vibrate", VibrationEffect.class, attrsClass)
+                            : null;
+                    if (m != null) {
+                        cachedVibrateAttrsMethod = m;
+                    }
                 }
-                m.invoke(vibrator, effect, attrs);
-                return;
+                if (m != null) {
+                    m.invoke(vibrator, effect, attrs);
+                    return;
+                }
             } catch (Throwable ignored) {
             }
         }
@@ -2742,7 +3065,10 @@ public final class NetflixRuntime {
                 ).show();
                 return;
             }
-            Class<?> cls = Class.forName(className);
+            Class<?> cls = AuroraReflectCache.findClass(className);
+            if (cls == null) {
+                throw new ClassNotFoundException("ProfileDetailsActivity unavailable: " + className);
+            }
             Intent i = new Intent(context, cls);
             i.putExtra("extra_profile_id", guid);
             if (!(context instanceof Activity)) {
@@ -2938,13 +3264,17 @@ public final class NetflixRuntime {
             }
             JSONObject json = new JSONObject();
             String color = NetflixSettings.getSubtitleColor();
+            String jsonColor = ("dim_gray".equals(color) || "cream".equals(color)) ? "white" : color;
+            String charOpacity = "dim_gray".equals(color)
+                    ? "SEMI_TRANSPARENT"
+                    : NetflixSettings.getSubtitleCharOpacity();
             String bgOpacity = NetflixSettings.getSubtitleBgOpacity();
             String edge = NetflixSettings.getSubtitleEdgeStyle();
             int sizePct = NetflixSettings.getSubtitleSizePercent();
             String charSize = sizePct <= 85 ? "SMALL" : (sizePct >= 135 ? "LARGE" : "MEDIUM");
 
-            json.put("charColor", color);
-            json.put("charOpacity", "OPAQUE");
+            json.put("charColor", jsonColor);
+            json.put("charOpacity", charOpacity);
             json.put("charSize", charSize);
             String fontStyle = NetflixSettings.getSubtitleFontFamily();
             String charStyle = "proportional_sans_serif";
@@ -2961,8 +3291,14 @@ public final class NetflixRuntime {
             json.put("windowColor", "transparent");
             json.put("windowOpacity", "NONE");
 
-            Class<?> cls = Class.forName(prefClassName);
-            Object custom = cls.getConstructor(String.class).newInstance(json.toString());
+            Class<?> cls = AuroraReflectCache.findClass(prefClassName);
+            java.lang.reflect.Constructor<?> ctor = cls != null
+                    ? AuroraReflectCache.findConstructor(cls, String.class)
+                    : null;
+            if (ctor == null) {
+                return original;
+            }
+            Object custom = ctor.newInstance(json.toString());
             String sig = color + "/" + sizePct + "%/" + bgOpacity + "/" + edge;
             if (!sig.equals(lastSubtitleStyleLog)) {
                 lastSubtitleStyleLog = sig;
@@ -3016,6 +3352,32 @@ public final class NetflixRuntime {
             return Typeface.MONOSPACE;
         }
         return original;
+    }
+
+    /** Overrides ExoPlayer CaptionStyleCompat foreground color for OLED-safe HDR Soft Gray / Warm Cream subtitles. */
+    public static int overrideSubtitleForegroundColor(int originalColor) {
+        if (!NetflixSettings.isActive(NetflixPatchFeature.CUSTOM_SUBTITLE_STYLE)) {
+            return originalColor;
+        }
+        String color = NetflixSettings.getSubtitleColor();
+        if ("dim_gray".equals(color)) {
+            return 0xFFB8B8B8;
+        }
+        if ("cream".equals(color)) {
+            return 0xFFEAE0C8;
+        }
+        return originalColor;
+    }
+
+    /** Hooked at SubtitleView.setCues(List): strips CC/SDH noise &amp; guards against Xiaomi HyperOS subtitle dimming. */
+    @SuppressWarnings("rawtypes")
+    public static List filterNativeSubtitleCues(View subtitleView, List cues) {
+        return NetflixSubtitleCleaner.filterNativeCues(subtitleView, cues);
+    }
+
+    /** Hooked at DpEpisodeRowModel.bind(ViewHolder): masks unwatched episode synopses &amp; blurs thumbnails against spoilers. */
+    public static void onEpisodeRowBound(Object model, Object holder) {
+        NetflixSpoilerGuard.onEpisodeRowBound(model, holder);
     }
 
     // ---------------------------------------------------------------- Wave 5: Ultimate Suite Bridges

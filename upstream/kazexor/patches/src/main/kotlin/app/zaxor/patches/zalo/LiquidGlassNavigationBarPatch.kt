@@ -14,12 +14,10 @@ import app.morphe.patcher.checkCast
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.removeInstruction
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.methodCall
 import app.morphe.patcher.opcode
-import app.morphe.patcher.patch.ApkFileType
-import app.morphe.patcher.patch.AppTarget
-import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.string
 import com.android.tools.smali.dexlib2.AccessFlags
@@ -30,6 +28,23 @@ import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 
 // Resource IDs in this APK are sget reads of non-final R fields on obfuscated R classes, so the
 // fingerprints match the R field name (stable) instead of resourceLiteral.
+
+/** MainTabFrameLayout.onLayout: shifts the pager child down by actionBarHeight (`add-int/2addr vTop, vBarH`). */
+private object MainTabFrameLayoutLayoutFingerprint : Fingerprint(
+    definingClass = "Lcom/zing/zalo/uicontrol/MainTabFrameLayout;",
+    name = "onLayout",
+    returnType = "V",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    parameters = listOf("Z", "I", "I", "I", "I"),
+    filters = listOf(
+        fieldAccess(opcode = Opcode.IGET_OBJECT, definingClass = "this", type = "Landroid/view/View;"),
+        opcode(Opcode.IF_NE, MatchAfterImmediately()),
+        opcode(Opcode.ADD_INT_2ADDR, MatchAfterImmediately()),
+        opcode(Opcode.ADD_INT_2ADDR, MatchAfterImmediately()),
+        opcode(Opcode.ADD_INT_2ADDR, MatchAfterImmediately()),
+        methodCall(definingClass = "Landroid/view/View;", name = "layout", location = MatchAfterImmediately()),
+    ),
+)
 
 /** MainTabFrameLayout.onMeasure: the pager's EXACTLY height = H - actionBar - height_tab_main - bottomSpacing. */
 private object MainTabFrameLayoutMeasureFingerprint : Fingerprint(
@@ -86,30 +101,42 @@ private object MainTabCreateViewFingerprint : Fingerprint(
     ),
 )
 
-@Suppress("unused")
-val liquidGlassNavigationBarPatch = patch(
-    name = "Liquid glass navigation bar",
-    description = "Turn the main-screen tab bar into a floating refractive glass pill that content scrolls behind, synced live with Chat/Search/Filter Liquid Glass. " +
-        "Can be switched off in Zaxor Settings.",
-    default = true,
-) {
-    compatibleWith(Compatibility(
-        name = "Zalo",
-        packageName = "com.zing.zalo",
-        description = "Fast and reliable messaging, HD voice and video calls, file sharing, and social moments.",
-        apkFileType = ApkFileType.APKM,
-        appIconColor = 0x0068FF,
-        targets = listOf(AppTarget(version = "26.12.01", minSdk = 32), AppTarget(version = null, minSdk = 26, isExperimental = true)),
-    ))
+internal val liquidGlassNavigationBarPatch = patch {
+    compatibleWith(ZALO_COMPATIBILITY)
 
     dependsOn(nativeSignaturePatch)
-    extendWith("extensions/zalo.mpe")
+    extendWith(ZALO_EXTENSION_FILE)
 
     execute {
         registerApplied(PatchId.LIQUID_GLASS_NAVIGATION_BAR)
+        check(MainTabFrameLayoutLayoutFingerprint.matchAll(1..1).size == 1)
         check(MainTabFrameLayoutMeasureFingerprint.matchAll(1..1).size == 1)
         check(MainTabInsetsFingerprint.matchAll(1..1).size == 1)
         check(MainTabCreateViewFingerprint.matchAll(1..1).size == 1)
+
+        // 0. Pager top offset: when opt-in Full-Bleed Floating Glass is enabled, keep pager at y=0
+        //    so conversations scroll live behind the floating top search & filter glass capsules.
+        MainTabFrameLayoutLayoutFingerprint.let { fingerprint ->
+            val method = fingerprint.method
+            val addTopMatch = fingerprint.instructionMatches[2]
+            val addTopIndex = addTopMatch.index
+            val addTop = addTopMatch.getInstruction<TwoRegisterInstruction>()
+            val topReg = addTop.registerA
+            val barHReg = addTop.registerB
+            val thisReg = method.implementation!!.registerCount - 6
+            check(thisReg in 0..15 && topReg in 0..15 && barHReg in 0..15) {
+                "Unexpected register bounds in MainTabFrameLayout.onLayout (this=$thisReg, top=$topReg, barH=$barHReg)"
+            }
+            method.removeInstruction(addTopIndex)
+            method.addInstructions(
+                addTopIndex,
+                """
+                    invoke-static {p0, v$topReg, v$barHReg}, $LIQUID_GLASS_NAV->pagerTop(Landroid/view/View;II)I
+                    move-result v$topReg
+                """.trimIndent(),
+            )
+            registerHooks(PatchId.LIQUID_GLASS_NAVIGATION_BAR, method)
+        }
 
         // 1. Pager height: before the pager's makeMeasureSpec(height, EXACTLY), let the extension
         //    give back the bar height and bottom spacing when this screen was wrapped.

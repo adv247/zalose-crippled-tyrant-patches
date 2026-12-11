@@ -409,6 +409,7 @@ sealed interface HermesMutation {
         val configKey: String = "torchMode",
         val holdDelayValueKey: String = "delayLongPress",
         val autoOffValueKey: String = "enableTorch",
+        val flashGalleryValueKey: String = "ic_photo_library",
         override val label: String = "AlwaysOnTorch($configKey)",
     ) : HermesMutation
 
@@ -443,13 +444,6 @@ sealed interface HermesMutation {
     ) : HermesMutation {
         override val label: String
             get() = "VideoPlaybackControl($configKey,$autoplayModeValueKey)"
-    }
-
-    data class KeepDeletedMoments(
-        val configKey: String = "deletedMoments",
-    ) : HermesMutation {
-        override val label: String
-            get() = "KeepDeletedMoments($configKey)"
     }
 
     data class ShowEmailLogin(
@@ -650,6 +644,8 @@ object HermesPatcher {
                         add(stringIds.getValue("t7"))
                         add(stringIds.getValue("t24"))
                         add(stringIds.getValue("?anon_0_"))
+                        add(stringIds.getValue("Conversation"))
+                        add(stringIds.getValue("conversationsStateReducer"))
                         add(stringIds.getValue("ConversationHeader"))
                         add(stringIds.getValue("ConversationBaseHeader"))
                         add(stringIds.getValue("ExistingGroupHeader"))
@@ -726,7 +722,7 @@ object HermesPatcher {
                         add(stringIds.getValue("getStreakConfig"))
                     }
                     is HermesMutation.ShowUsernamesInFriendLists -> Unit
-                    is HermesMutation.InjectExtraCaptionPresets -> Unit
+                    is HermesMutation.InjectExtraCaptionPresets -> add(stringIds.getValue("overlayItems"))
                     is HermesMutation.KeepReactionAnimations -> Unit
                     is HermesMutation.InjectVietnameseCaptionPresets -> add(stringIds.getValue("overlayItems"))
                     is HermesMutation.UnlockMonthlyRewind247 ->
@@ -773,7 +769,6 @@ object HermesPatcher {
                         add(stringIds.getValue(""))
                         add(stringIds.getValue("PagerPage"))
                     }
-                    is HermesMutation.KeepDeletedMoments -> add(stringIds.getValue(""))
                     is HermesMutation.ShowEmailLogin -> add(stringIds.getValue("androidAuthConfig"))
                     is HermesMutation.CustomGoldColor -> Unit
                     is HermesMutation.AlwaysShowZoomButton -> add(stringIds.getValue("Home"))
@@ -915,7 +910,7 @@ object HermesPatcher {
                     is HermesMutation.ShowUsernamesInFriendLists ->
                         appliedSites.add(CommunityEnhancementsRewriter.applyShowUsernamesInFriendLists(doc, m))
                     is HermesMutation.InjectExtraCaptionPresets ->
-                        appliedSites.add(CommunityEnhancementsRewriter.applyInjectExtraCaptionPresets(doc, m))
+                        appliedSites.add(CommunityEnhancementsRewriter.applyInjectExtraCaptionPresets(doc, stringIds, m))
                     is HermesMutation.KeepReactionAnimations ->
                         appliedSites.add(CommunityEnhancementsRewriter.applyKeepReactionAnimations(doc, stringIds, m))
                     is HermesMutation.InjectVietnameseCaptionPresets ->
@@ -954,8 +949,6 @@ object HermesPatcher {
                         appliedSites.addAll(Wave5Stage2Rewriter.applyChatExport(doc, stringIds, m).sites)
                     is HermesMutation.VideoPlaybackControl ->
                         appliedSites.addAll(Wave5Stage2Rewriter.applyVideoPlaybackControl(doc, stringIds, m).sites)
-                    is HermesMutation.KeepDeletedMoments ->
-                        appliedSites.addAll(Wave9HermesRewriter.applyKeepDeletedMoments(doc, stringIds, m).sites)
                     is HermesMutation.ShowEmailLogin ->
                         appliedSites.addAll(Wave9HermesRewriter.applyShowEmailLogin(doc, stringIds, m).sites)
                     is HermesMutation.CustomGoldColor ->
@@ -1108,6 +1101,10 @@ object HermesPatcher {
                 is HermesMutation.GuardChatReadReceipts -> {
                     add(""); add("t7"); add("t24"); add("?anon_0_")
                     add("active"); add("markAsRead"); add("conversation_uid")
+                    add("Conversation"); add("conversationsDispatch"); add("useIsFocused")
+                    add("SEND_MESSAGE_INPUT_RESTING_HEIGHT")
+                    add("conversationsStateReducer"); add("modifyConversations"); add("changedConversations")
+                    add("deletedMessageUids"); add("showsTimestamp"); add("pendingDeletions")
                     add("groupChatOp"); add("group_id"); add("setLastRead"); add("lastReadAt"); add("unread")
                     add("ConversationHeader"); add("useConversations"); add("conversations")
                     add("useAuthState"); add("authUserId"); add("uid"); add("isRead"); add("latestMessage"); add("data")
@@ -1137,7 +1134,7 @@ object HermesPatcher {
                     add("profilePictureUrl"); add("captionOverlay"); add("group_id"); add("user")
                     add("ConversationBaseHeader"); add("headerRight"); add("ic_vertical_ellipsis")
                     add("avatarTitleSpacer"); add("titleSpinner"); add("useFriends"); add("useContacts"); add("HEADER_HEIGHT")
-                    add("markAsRead"); add("read_receipts"); add("conversation_uid"); add("conversations"); add("data")
+                    add("markAsRead"); add("read_receipts"); add("conversation_uid"); add("conversations"); add("data"); add("uid")
                     add("group_id"); add("lastReadAt"); add("unread"); add("navigation"); add("setParams")
                     add("actions"); add("timestamp"); add("Date"); add("now")
                     add("useState"); add("TouchableOpacity"); add("LocketVectorDrawable")
@@ -1354,7 +1351,7 @@ object HermesPatcher {
                     add("getConstants")
                 }
                 is HermesMutation.ShowUsernamesInFriendLists -> Unit
-                is HermesMutation.InjectExtraCaptionPresets -> Unit
+                is HermesMutation.InjectExtraCaptionPresets -> add("overlayItems")
                 is HermesMutation.KeepReactionAnimations -> {
                     add("Easing"); add("quad"); add("easing"); add("reduceMotion")
                 }
@@ -1437,7 +1434,9 @@ object HermesPatcher {
                     add("isCameraRollEnabled"); add("onCameraRollPress"); add("flashAvailable")
                     add("GOLD_PRIMARY"); add("ic_flash_big_off"); add("ic_flash_big_on")
                     add("IconButton"); add("iconContainer"); add("borderRadius")
-                    add(m.configKey); add(m.holdDelayValueKey); add(m.autoOffValueKey)
+                    add("locket"); add(":"); add("gallery"); add("pick")
+                    add("ic_photo_library"); add("VolumeKeyModule"); add("addListener")
+                    add(m.configKey); add(m.holdDelayValueKey); add(m.autoOffValueKey); add(m.flashGalleryValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")
                 }
@@ -1489,12 +1488,6 @@ object HermesPatcher {
                     add(m.startMutedValueKey); add(m.cellularValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")
-                }
-                is HermesMutation.KeepDeletedMoments -> {
-                    add(""); add("deletedMoments"); add("moments"); add("splice")
-                    add("user"); add("authUserId"); add("deletedMessageUids")
-                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
-                    add("getConstants"); add(m.configKey)
                 }
                 is HermesMutation.ShowEmailLogin -> {
                     add("androidAuthConfig"); add("android_auth_config")

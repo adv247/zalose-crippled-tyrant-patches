@@ -14,12 +14,11 @@ package app.zaxor.patches.netflix.settings
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.mutableClassDefBy
-import app.morphe.patcher.patch.resourcePatch
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.stringOption
 import app.zaxor.patches.netflix.setup.bypassTamperProtectionPatch
 import app.zaxor.patches.netflix.shared.NetflixConstants.CATEGORY_SETTINGS
@@ -28,6 +27,7 @@ import app.zaxor.patches.netflix.shared.NetflixConstants.EXTENSION_FILE
 import app.zaxor.patches.netflix.shared.NetflixConstants.EXTENSION_PREFIX
 import app.zaxor.patches.netflix.shared.NetflixConstants.RUNTIME_CLASS
 import app.zaxor.patches.netflix.shared.NetflixConstants.SETTINGS_ACTIVITY_NAME
+import app.zaxor.patches.netflix.shared.NetflixConstants.SUBTITLE_PICKER_ACTIVITY
 import app.zaxor.patches.netflix.shared.applyNetflixDefault
 import app.zaxor.patches.netflix.shared.ensureApplicationOnCreateHooked
 import app.zaxor.patches.netflix.shared.indexAfterSuperCall
@@ -56,7 +56,13 @@ private val settingsLanguageOption = stringOption(
     required = true,
 ) { it in setOf("auto", "vi", "tr", "en") }
 
-private val settingsManifestPatch = resourcePatch {
+internal val netflixSettingsMenuPatch = patch {
+    compatibleWith(COMPATIBILITY_NETFLIX)
+    category(CATEGORY_SETTINGS)
+    dependsOn(bypassTamperProtectionPatch)
+    extendWith(EXTENSION_FILE)
+    settingsLanguageOption()
+
     execute {
         document("AndroidManifest.xml").use { manifest ->
             val application = manifest.getElementsByTagName("application").item(0) as? Element
@@ -87,23 +93,22 @@ private val settingsManifestPatch = resourcePatch {
                     ),
                 )
             }
+            val pickerExists = (0 until activities.length).any {
+                (activities.item(it) as? Element)?.getAttribute("android:name") == SUBTITLE_PICKER_ACTIVITY
+            }
+            if (!pickerExists) {
+                application.appendChild(
+                    manifest.el(
+                        "activity",
+                        "android:name" to SUBTITLE_PICKER_ACTIVITY,
+                        "android:exported" to "false",
+                        "android:label" to "Netflix X0R Subtitles",
+                        "android:theme" to "@android:style/Theme.Translucent.NoTitleBar",
+                    ),
+                )
+            }
         }
-    }
-}
 
-@Suppress("unused")
-val netflixSettingsMenuPatch = bytecodePatch(
-    name = "Settings menu",
-    description = "Adds the bilingual (Vietnamese/English) 'Netflix X0R' settings hub directly inside Netflix App Settings, launcher shortcuts, and zaxor-netflix://settings with live toggles, Master Pause, Sleep Timer, Hidden Categories, JSON Backup, and Diagnostic Logs.",
-    default = true,
-) {
-    compatibleWith(COMPATIBILITY_NETFLIX)
-    category(CATEGORY_SETTINGS)
-    dependsOn(bypassTamperProtectionPatch, settingsManifestPatch)
-    extendWith(EXTENSION_FILE)
-    settingsLanguageOption()
-
-    execute {
         ensureApplicationOnCreateHooked()
         applyNetflixDefault("nf_language", settingsLanguageOption.value ?: "auto")
 

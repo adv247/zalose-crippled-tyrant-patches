@@ -13,11 +13,13 @@ package app.zaxor.patches.netflix.privacy
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.booleanOption
-import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.patch.classDefForEach
+import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.mutableClassDefBy
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.stringOption
+import org.w3c.dom.Element
 import app.zaxor.patches.netflix.settings.netflixSettingsMenuPatch
 import app.zaxor.patches.netflix.shared.NetflixConstants.CATEGORY_PRIVACY
 import app.zaxor.patches.netflix.shared.NetflixConstants.COMPATIBILITY_NETFLIX
@@ -34,8 +36,6 @@ import app.zaxor.patches.netflix.shared.stringConstants
 import app.zaxor.patches.netflix.shared.wrapBooleanReturn
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -65,6 +65,13 @@ private val RESTRICT_BG_TARGET = ImmutableMethodReference(
 private val HAS_CAPABILITY_TARGET = ImmutableMethodReference(
     RUNTIME_CLASS,
     "hasNetworkCapability",
+    listOf("Landroid/net/NetworkCapabilities;", "I"),
+    "Z",
+)
+
+private val HAS_TRANSPORT_TARGET = ImmutableMethodReference(
+    RUNTIME_CLASS,
+    "hasNetworkTransport",
     listOf("Landroid/net/NetworkCapabilities;", "I"),
     "Z",
 )
@@ -104,6 +111,13 @@ private val TM_SIM_OP = ImmutableMethodReference(RUNTIME_CLASS, "getSimOperator"
 private val TM_SIM_CARRIER_ID = ImmutableMethodReference(RUNTIME_CLASS, "getSimCarrierId", listOf("Landroid/telephony/TelephonyManager;"), "I")
 private val TM_SIM_CARRIER_NAME = ImmutableMethodReference(RUNTIME_CLASS, "getSimCarrierIdName", listOf("Landroid/telephony/TelephonyManager;"), "Ljava/lang/CharSequence;")
 private val SUB_CARRIER_NAME = ImmutableMethodReference(RUNTIME_CLASS, "getSubscriptionCarrierName", listOf("Landroid/telephony/SubscriptionInfo;"), "Ljava/lang/CharSequence;")
+private val BT_BONDED_TARGET = ImmutableMethodReference(RUNTIME_CLASS, "getBluetoothBondedDevices", listOf("Landroid/bluetooth/BluetoothAdapter;"), "Ljava/util/Set;")
+private val BT_DISCOVERY_TARGET = ImmutableMethodReference(RUNTIME_CLASS, "startBluetoothDiscovery", listOf("Landroid/bluetooth/BluetoothAdapter;"), "Z")
+private val BT_LE_SCAN_TARGET = ImmutableMethodReference(RUNTIME_CLASS, "startBluetoothLeScan", listOf("Landroid/bluetooth/BluetoothAdapter;", "Landroid/bluetooth/BluetoothAdapter\$LeScanCallback;"), "Z")
+private val BT_LE_SCAN_UUIDS_TARGET = ImmutableMethodReference(RUNTIME_CLASS, "startBluetoothLeScanUuids", listOf("Landroid/bluetooth/BluetoothAdapter;", "[Ljava/util/UUID;", "Landroid/bluetooth/BluetoothAdapter\$LeScanCallback;"), "Z")
+private val BLE_SCAN_TARGET = ImmutableMethodReference(RUNTIME_CLASS, "startBleScanner", listOf("Landroid/bluetooth/le/BluetoothLeScanner;", "Landroid/bluetooth/le/ScanCallback;"), "V")
+private val BLE_SCAN_FILTERED_TARGET = ImmutableMethodReference(RUNTIME_CLASS, "startBleScannerFiltered", listOf("Landroid/bluetooth/le/BluetoothLeScanner;", "Ljava/util/List;", "Landroid/bluetooth/le/ScanSettings;", "Landroid/bluetooth/le/ScanCallback;"), "V")
+private val BLE_SCAN_PENDING_TARGET = ImmutableMethodReference(RUNTIME_CLASS, "startBleScannerPending", listOf("Landroid/bluetooth/le/BluetoothLeScanner;", "Ljava/util/List;", "Landroid/bluetooth/le/ScanSettings;", "Landroid/app/PendingIntent;"), "I")
 
 private fun virtualRewriteTarget(ref: MethodReference): ImmutableMethodReference? {
     val params = ref.parameterTypes.map { it.toString() }
@@ -115,7 +129,11 @@ private fun virtualRewriteTarget(ref: MethodReference): ImmutableMethodReference
             ref.name == "getRestrictBackgroundStatus" && params.isEmpty() -> RESTRICT_BG_TARGET
             else -> null
         }
-        "Landroid/net/NetworkCapabilities;" -> if (ref.name == "hasCapability" && params == listOf("I")) HAS_CAPABILITY_TARGET else null
+        "Landroid/net/NetworkCapabilities;" -> when {
+            ref.name == "hasCapability" && params == listOf("I") -> HAS_CAPABILITY_TARGET
+            ref.name == "hasTransport" && params == listOf("I") -> HAS_TRANSPORT_TARGET
+            else -> null
+        }
         "Landroid/telephony/SubscriptionInfo;" -> if (ref.name == "getCarrierName" && params.isEmpty()) SUB_CARRIER_NAME else null
         "Landroid/telephony/TelephonyManager;" -> if (params.isEmpty()) {
             when (ref.name) {
@@ -129,6 +147,19 @@ private fun virtualRewriteTarget(ref: MethodReference): ImmutableMethodReference
                 else -> null
             }
         } else null
+        "Landroid/bluetooth/BluetoothAdapter;" -> when {
+            ref.name == "getBondedDevices" && params.isEmpty() -> BT_BONDED_TARGET
+            ref.name == "startDiscovery" && params.isEmpty() -> BT_DISCOVERY_TARGET
+            ref.name == "startLeScan" && params == listOf("Landroid/bluetooth/BluetoothAdapter\$LeScanCallback;") -> BT_LE_SCAN_TARGET
+            ref.name == "startLeScan" && params == listOf("[Ljava/util/UUID;", "Landroid/bluetooth/BluetoothAdapter\$LeScanCallback;") -> BT_LE_SCAN_UUIDS_TARGET
+            else -> null
+        }
+        "Landroid/bluetooth/le/BluetoothLeScanner;" -> when {
+            ref.name == "startScan" && params == listOf("Landroid/bluetooth/le/ScanCallback;") -> BLE_SCAN_TARGET
+            ref.name == "startScan" && params == listOf("Ljava/util/List;", "Landroid/bluetooth/le/ScanSettings;", "Landroid/bluetooth/le/ScanCallback;") -> BLE_SCAN_FILTERED_TARGET
+            ref.name == "startScan" && params == listOf("Ljava/util/List;", "Landroid/bluetooth/le/ScanSettings;", "Landroid/app/PendingIntent;") -> BLE_SCAN_PENDING_TARGET
+            else -> null
+        }
         else -> null
     }
 }
@@ -143,12 +174,7 @@ private fun staticRewriteTarget(ref: MethodReference): ImmutableMethodReference?
     }
 }
 
-@Suppress("unused")
-val hideDeviceIdentifiersPatch = bytecodePatch(
-    name = "Hide device identifiers & VPN",
-    description = "Spoofs Settings.Secure android_id, zeroes Google Advertising ID (GAID), minimizes local network fingerprint (LAN IP/gateway/SSID), optionally hides carrier/SIM metadata, hides VPN transport, and optionally reports unmetered Wi-Fi. [Toggle in Settings: Live]",
-    default = false,
-) {
+internal val hideDeviceIdentifiersPatch = patch {
     category(CATEGORY_PRIVACY)
     compatibleWith(COMPATIBILITY_NETFLIX)
     dependsOn(netflixSettingsMenuPatch)
@@ -203,6 +229,20 @@ val hideDeviceIdentifiersPatch = bytecodePatch(
         description = "Report TRANSPORT_WIFI and unmetered Wi-Fi across NetworkCapabilities, ConnectivityManager, and nf_net.",
         required = true,
     )
+    val blockBluetoothScan by booleanOption(
+        key = "blockBluetoothScan",
+        default = false,
+        title = "Block Bluetooth / BLE scanning",
+        description = "Prevents background Bluetooth/BLE beacon discovery and hides paired device lists without affecting audio output.",
+        required = true,
+    )
+    val stripBackgroundLocation by booleanOption(
+        key = "stripBackgroundLocation",
+        default = true,
+        title = "Strip background location permission",
+        description = "Removes android.permission.ACCESS_BACKGROUND_LOCATION from AndroidManifest.xml if declared.",
+        required = true,
+    )
 
     execute {
         markNetflixFeatureApplied(NetflixFeatureId.HIDE_DEVICE_IDS)
@@ -215,9 +255,21 @@ val hideDeviceIdentifiersPatch = bytecodePatch(
         }
         applyNetflixDefault("nf_hide_vpn", (hideVpn == true).toString())
         applyNetflixDefault("nf_spoof_wifi", (spoofWifi == true).toString())
+        applyNetflixDefault("nf_block_bluetooth_scan", (blockBluetoothScan == true).toString())
+
+        if (stripBackgroundLocation == true) {
+            document("AndroidManifest.xml").use { manifest ->
+                val perms = manifest.getElementsByTagName("uses-permission")
+                for (i in (perms.length - 1) downTo 0) {
+                    val el = perms.item(i) as? Element ?: continue
+                    if (el.getAttribute("android:name") == "android.permission.ACCESS_BACKGROUND_LOCATION") {
+                        el.parentNode?.removeChild(el)
+                    }
+                }
+            }
+        }
 
         var adIdInfoType: String? = null
-        var labelCounter = 0
         classDefForEach { classDef ->
             if (classDef.type.startsWith(EXTENSION_PREFIX)) return@classDefForEach
 
@@ -328,8 +380,7 @@ val hideDeviceIdentifiersPatch = bytecodePatch(
                     val ref = (ins as? ReferenceInstruction)?.reference as? MethodReference ?: return@any false
                     when (ins.opcode) {
                         Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE ->
-                            (ref.definingClass == "Landroid/net/NetworkCapabilities;" && ref.name == "hasTransport") ||
-                                virtualRewriteTarget(ref) != null
+                            virtualRewriteTarget(ref) != null
                         Opcode.INVOKE_STATIC, Opcode.INVOKE_STATIC_RANGE ->
                             staticRewriteTarget(ref) != null
                         else -> false
@@ -378,68 +429,6 @@ val hideDeviceIdentifiersPatch = bytecodePatch(
                         virtualRewriteTarget(ref) != null
                     ) {
                         method.replaceVirtualWithStatic(i, ins, virtualRewriteTarget(ref)!!)
-                    } else if ((ins.opcode == Opcode.INVOKE_VIRTUAL || ins.opcode == Opcode.INVOKE_VIRTUAL_RANGE) &&
-                        ref.definingClass == "Landroid/net/NetworkCapabilities;" &&
-                        ref.name == "hasTransport" &&
-                        i + 1 < insns.size &&
-                        insns[i + 1].opcode == Opcode.MOVE_RESULT
-                    ) {
-                        val argReg = when (ins) {
-                            is FiveRegisterInstruction -> ins.registerD
-                            is com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction -> ins.startRegister + 1
-                            else -> continue
-                        }
-                        val resultReg = (insns[i + 1] as OneRegisterInstruction).registerA
-                        if (resultReg >= 16) continue
-
-                        var literal: Int? = null
-                        for (j in (i - 1) downTo maxOf(0, i - 4)) {
-                            val prev = insns[j]
-                            if (prev is NarrowLiteralInstruction && prev is OneRegisterInstruction && prev.registerA == argReg) {
-                                literal = prev.narrowLiteral
-                                break
-                            }
-                        }
-
-                        if (literal == 4) { // TRANSPORT_VPN
-                            val lbl = "zaxor_vpn_keep_${labelCounter++}"
-                            method.addInstructions(
-                                i + 2,
-                                """
-                                    if-eqz v$resultReg, :$lbl
-                                    invoke-static {}, $RUNTIME_CLASS->shouldHideVpn()Z
-                                    move-result v$resultReg
-                                    xor-int/lit8 v$resultReg, v$resultReg, 0x1
-                                    :$lbl
-                                    nop
-                                """.trimIndent(),
-                            )
-                        } else if (literal == 1) { // TRANSPORT_WIFI
-                            val lbl = "zaxor_wifi_keep_${labelCounter++}"
-                            method.addInstructions(
-                                i + 2,
-                                """
-                                    if-nez v$resultReg, :$lbl
-                                    invoke-static {}, $RUNTIME_CLASS->shouldSpoofWifi()Z
-                                    move-result v$resultReg
-                                    :$lbl
-                                    nop
-                                """.trimIndent(),
-                            )
-                        } else if (literal == 0) { // TRANSPORT_CELLULAR -> false when spoofing Wi-Fi
-                            val lbl = "zaxor_cell_keep_${labelCounter++}"
-                            method.addInstructions(
-                                i + 2,
-                                """
-                                    if-eqz v$resultReg, :$lbl
-                                    invoke-static {}, $RUNTIME_CLASS->shouldSpoofWifi()Z
-                                    move-result v$resultReg
-                                    xor-int/lit8 v$resultReg, v$resultReg, 0x1
-                                    :$lbl
-                                    nop
-                                """.trimIndent(),
-                            )
-                        }
                     }
                 }
             }
