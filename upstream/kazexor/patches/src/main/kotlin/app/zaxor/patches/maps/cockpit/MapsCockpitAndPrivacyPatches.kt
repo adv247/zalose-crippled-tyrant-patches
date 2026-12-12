@@ -15,6 +15,7 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.patch.stringOption
 import app.zaxor.patches.maps.settings.mapsAuroraHubSuitePatch
 import app.zaxor.patches.maps.shared.MapsConstants.CATEGORY_COCKPIT
@@ -451,6 +452,20 @@ val mapsPipLiveUpdateGuardPatch = patch(
                     returnType = "Z",
                     staticBridge = "$RUNTIME_CLASS->interceptEnterPipParams(Landroid/app/Activity;Landroid/app/PictureInPictureParams;)Z",
                 ),
+                VirtualCallRedirect(
+                    ownerClass = "Landroid/app/NotificationManager;",
+                    methodName = "notify",
+                    parameterTypes = listOf("I", "Landroid/app/Notification;"),
+                    returnType = "V",
+                    staticBridge = "Lapp/zaxor/extension/maps/MapsLiveUpdateControl;->interceptNotify(Landroid/app/NotificationManager;ILandroid/app/Notification;)V",
+                ),
+                VirtualCallRedirect(
+                    ownerClass = "Landroid/app/NotificationManager;",
+                    methodName = "notify",
+                    parameterTypes = listOf("Ljava/lang/String;", "I", "Landroid/app/Notification;"),
+                    returnType = "V",
+                    staticBridge = "Lapp/zaxor/extension/maps/MapsLiveUpdateControl;->interceptNotifyTag(Landroid/app/NotificationManager;Ljava/lang/String;ILandroid/app/Notification;)V",
+                ),
             ),
         )
         markMapsPatched("pipPatched", "noLiveUpdatePatched")
@@ -470,6 +485,24 @@ val mapsNavAudioRoutingTtsProPatch = patch(
 
     execute {
         ensureMapsLifecycleHooked()
+        MapsPatchKernel.redirectVirtualCalls(
+            listOf(
+                VirtualCallRedirect(
+                    ownerClass = "Landroid/media/MediaPlayer;",
+                    methodName = "setAudioStreamType",
+                    parameterTypes = listOf("I"),
+                    returnType = "V",
+                    staticBridge = "Lapp/zaxor/extension/maps/MapsAudioRouting;->setAudioStreamType(Landroid/media/MediaPlayer;I)V",
+                ),
+                VirtualCallRedirect(
+                    ownerClass = "Landroid/media/MediaPlayer;",
+                    methodName = "setAudioAttributes",
+                    parameterTypes = listOf("Landroid/media/AudioAttributes;"),
+                    returnType = "V",
+                    staticBridge = "Lapp/zaxor/extension/maps/MapsAudioRouting;->setAudioAttributes(Landroid/media/MediaPlayer;Landroid/media/AudioAttributes;)V",
+                ),
+            ),
+        )
         markMapsPatched("navAudioRoutingPatched", "ttsEnhancePatched")
     }
 }
@@ -660,8 +693,73 @@ val mapsCleanShareLinksExpanderPatch = patch(
                     returnType = "Landroid/content/Intent;",
                     staticBridge = "$RUNTIME_CLASS->interceptIntentPutExtraString(Landroid/content/Intent;Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
                 ),
+                VirtualCallRedirect(
+                    ownerClass = "Landroid/content/Intent;",
+                    methodName = "putExtra",
+                    parameterTypes = listOf("Ljava/lang/String;", "Ljava/lang/CharSequence;"),
+                    returnType = "Landroid/content/Intent;",
+                    staticBridge = "$RUNTIME_CLASS->interceptIntentPutExtraCharSequence(Landroid/content/Intent;Ljava/lang/String;Ljava/lang/CharSequence;)Landroid/content/Intent;",
+                ),
             ),
         )
+        document("AndroidManifest.xml").use { doc ->
+            val activities = doc.getElementsByTagName("activity")
+            var mapsAct: Element? = null
+            for (i in 0 until activities.length) {
+                val el = activities.item(i) as? Element ?: continue
+                val n = el.getAttribute("android:name")
+                if (n == "com.google.android.maps.MapsActivity" || n.endsWith(".MapsActivity")) {
+                    mapsAct = el
+                    break
+                }
+            }
+            if (mapsAct != null) {
+                val externalHosts = listOf(
+                    "maps.apple.com",
+                    "beta.maps.apple.com",
+                    "openstreetmap.org",
+                    "www.openstreetmap.org",
+                    "m.openstreetmap.org",
+                    "waze.com",
+                    "www.waze.com",
+                    "ul.waze.com",
+                    "plus.codes",
+                    "www.plus.codes",
+                )
+                val existingXml = mapsAct.textContent ?: ""
+                val existingHosts = mutableSetOf<String>()
+                val dataNodes = mapsAct.getElementsByTagName("data")
+                for (i in 0 until dataNodes.length) {
+                    val h = (dataNodes.item(i) as? Element)?.getAttribute("android:host")
+                    if (!h.isNullOrBlank()) existingHosts += h.lowercase()
+                }
+                val missing = externalHosts.filter { it !in existingHosts }
+                if (missing.isNotEmpty() && !existingXml.contains("maps.apple.com")) {
+                    val filter = doc.createElement("intent-filter")
+                    filter.appendChild(doc.createElement("action").apply {
+                        setAttribute("android:name", "android.intent.action.VIEW")
+                    })
+                    filter.appendChild(doc.createElement("category").apply {
+                        setAttribute("android:name", "android.intent.category.DEFAULT")
+                    })
+                    filter.appendChild(doc.createElement("category").apply {
+                        setAttribute("android:name", "android.intent.category.BROWSABLE")
+                    })
+                    filter.appendChild(doc.createElement("data").apply {
+                        setAttribute("android:scheme", "https")
+                    })
+                    filter.appendChild(doc.createElement("data").apply {
+                        setAttribute("android:scheme", "http")
+                    })
+                    for (host in missing) {
+                        filter.appendChild(doc.createElement("data").apply {
+                            setAttribute("android:host", host)
+                        })
+                    }
+                    mapsAct.appendChild(filter)
+                }
+            }
+        }
         markMapsPatched("cleanSharePatched", "shortLinkExpandPatched", "externalLinksPatched")
     }
 }
@@ -679,17 +777,7 @@ val mapsVirtualGpsShieldSuitePatch = patch(
 
     execute {
         ensureMapsLifecycleHooked()
-        MapsPatchKernel.redirectVirtualCalls(
-            listOf(
-                VirtualCallRedirect(
-                    ownerClass = "Landroid/location/LocationManager;",
-                    methodName = "getLastKnownLocation",
-                    parameterTypes = listOf("Ljava/lang/String;"),
-                    returnType = "Landroid/location/Location;",
-                    staticBridge = "$RUNTIME_CLASS->interceptLastKnownLocation(Landroid/location/LocationManager;Ljava/lang/String;)Landroid/location/Location;",
-                ),
-            ),
-        )
+        MapsPatchKernel.ensureMapsLocationManagerHooked()
         markMapsPatched("virtualLocationPatched")
     }
 }
@@ -767,5 +855,233 @@ val mapsUpdateSpoofTelemetryHygieneSuitePatch = patch(
             }
         }
         markMapsPatched("installerSpoofPatched", "updateBypassPatched", "disableSurveysPatched")
+    }
+}
+
+// =========================================================================
+// 5. CLEAN-ROOM UI DECLUTTER, THEME, COMMUNITY ALERTS, CAR HOST & DEEP PRIVACY (11)
+// =========================================================================
+
+@Suppress("unused")
+val mapsNavZoomControlsPatch = patch(
+    name = "Multi-Touch Navigation Zoom Controls (+/-)",
+    description = "Adds a clean-room floating +/- zoom cluster synthesizing smooth two-finger pinch gestures across all Google Maps versions.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_MAPS)
+    category(CATEGORY_DISPLAY)
+    dependsOn(mapsAuroraHubSuitePatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        ensureMapsLifecycleHooked()
+        markMapsPatched("navZoomControlsPatched")
+    }
+}
+
+@Suppress("unused")
+val mapsDeclutterUiAndDebugExportPatch = patch(
+    name = "Ad, Ask Maps & Sign-In Prompt Declutter + Debug Export",
+    description = "Cleanly hides sponsored ad cards, Ask Maps promo chips, sign-in nags, and redundant account items, plus 1-tap runtime diagnostic snapshot export.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_MAPS)
+    category(CATEGORY_DISPLAY)
+    dependsOn(mapsAuroraHubSuitePatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        ensureMapsLifecycleHooked()
+        markMapsPatched("declutterUiPatched")
+    }
+}
+
+@Suppress("unused")
+val mapsAmoledAndMonoPowerThemePatch = patch(
+    name = "AMOLED Black, Light Map & Mono Power-Saving Filter",
+    description = "True-black #000000 AMOLED with live Material 3 dynamic surface remapping (geo_sys/gm3/m3 tokens + OLED system bars), forced light map day mode, or monochrome 2D power-saving OLED dim filter.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_MAPS)
+    category(CATEGORY_DISPLAY)
+    dependsOn(mapsAuroraHubSuitePatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        ensureMapsLifecycleHooked()
+        MapsPatchKernel.ensureMapsMaterial3ThemeBridged()
+        markMapsPatched("amoledThemePatched")
+    }
+}
+
+@Suppress("unused")
+val mapsRectangleShapesPatch = patch(
+    name = "Crisp Rectangular Card Corners",
+    description = "Converts overly rounded material cards and overlays into crisp 3dp rectangular surfaces.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_MAPS)
+    category(CATEGORY_DISPLAY)
+    dependsOn(mapsAuroraHubSuitePatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        ensureMapsLifecycleHooked()
+        markMapsPatched("rectangleShapesPatched")
+    }
+}
+
+@Suppress("unused")
+val mapsBluePinReticlePatch = patch(
+    name = "Blue Pin Precision Center Reticle",
+    description = "Displays an optional crisp Blue Pin precision reticle at the center of the map viewport.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_MAPS)
+    category(CATEGORY_DISPLAY)
+    dependsOn(mapsAuroraHubSuitePatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        ensureMapsLifecycleHooked()
+        markMapsPatched("bluePinPatched")
+    }
+}
+
+@Suppress("unused")
+val mapsWazeLiveAlertsAndFlockDetourPatch = patch(
+    name = "Waze-Format Live Alerts & Flock Camera Detour",
+    description = "Fetches & parses Waze-compatible live community alerts (police, hazards, jams) and computes corridor detour routes avoiding Flock/ALPR cameras.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_MAPS)
+    category(CATEGORY_COCKPIT)
+    dependsOn(mapsAuroraHubSuitePatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        ensureMapsLifecycleHooked()
+        markMapsPatched("communityAlertsPatched")
+    }
+}
+
+@Suppress("unused")
+val mapsOfflineMapCacheGuardPatch = patch(
+    name = "Offline Map Cache Expiry Guard",
+    description = "Better Offline Maps: lifts max selectable offline download area (12x larger region box, up to ~1.5M km²), recursively refreshes local offline tile/database caches, and extends OfflineManifest SQLite expiration timestamps (+10 years).",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_MAPS)
+    category(CATEGORY_COCKPIT)
+    dependsOn(mapsAuroraHubSuitePatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        ensureMapsLifecycleHooked()
+        MapsPatchKernel.ensureMapsOfflineLimitsUnlocked()
+        markMapsPatched("offlineMapGuardPatched")
+    }
+}
+
+@Suppress("unused")
+val mapsAnyCarHostAndEvTelemetryPatch = patch(
+    name = "Any Android Auto / Open Car Host & EV Telemetry",
+    description = "Unlocks Android Auto & open-source Car Host manifest metadata for Clone & non-GMS builds and reads BYD/AAOS EV battery telemetry.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_MAPS)
+    category(CATEGORY_COCKPIT)
+    dependsOn(mapsAuroraHubSuitePatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        ensureMapsLifecycleHooked()
+        document("AndroidManifest.xml").use { manifest ->
+            val app = manifest.getElementsByTagName("application").item(0) as? Element
+            if (app != null) {
+                val metas = app.getElementsByTagName("meta-data")
+                var hasCarApp = false
+                for (i in 0 until metas.length) {
+                    val m = metas.item(i) as? Element ?: continue
+                    if (m.getAttribute("android:name") == "com.google.android.gms.car.application") {
+                        hasCarApp = true
+                        break
+                    }
+                }
+                if (!hasCarApp) {
+                    val autoDesc = resourceFile("res/xml/zaxor_automotive_app_desc.xml")
+                    autoDesc.parentFile?.mkdirs()
+                    autoDesc.writeText(
+                        """
+                        <?xml version="1.0" encoding="utf-8"?>
+                        <automotiveApp>
+                            <uses name="navigation" />
+                        </automotiveApp>
+                        """.trimIndent() + "\n",
+                    )
+                    app.appendChild(
+                        manifest.mapsEl(
+                            "meta-data",
+                            "android:name" to "com.google.android.gms.car.application",
+                            "android:resource" to "@xml/zaxor_automotive_app_desc",
+                        ),
+                    )
+                }
+            }
+        }
+        markMapsPatched("carHostEvPatched")
+    }
+}
+
+@Suppress("unused")
+val mapsThirdPartyAlertBroadcastPatch = patch(
+    name = "Third-Party Speed & Camera Alert Receiver",
+    description = "Registers a clean-room broadcast receiver so external speed-camera and navigation apps can display live alerts inside Maps.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_MAPS)
+    category(CATEGORY_COCKPIT)
+    dependsOn(mapsAuroraHubSuitePatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        ensureMapsLifecycleHooked()
+        markMapsPatched("thirdPartyAlertPatched")
+    }
+}
+
+@Suppress("unused")
+val mapsDeepTelemetryBlockerPatch = patch(
+    name = "Deep Outbound Telemetry & Analytics Blocker",
+    description = "Drops outbound Clearcut, Firebase logging, Crashlytics, and App Measurement requests cleanly at the HTTP connection layer.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_MAPS)
+    category(CATEGORY_PRIVACY)
+    dependsOn(mapsAuroraHubSuitePatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        ensureMapsLifecycleHooked()
+        MapsPatchKernel.ensureMapsApiIdentityBridged()
+        markMapsPatched("deepTelemetryPatched")
+    }
+}
+
+@Suppress("unused")
+val mapsLocationProviderSwitcherPatch = patch(
+    name = "Hardware GPS-Only / Network Location Switcher",
+    description = "Lets you switch LocationManager between Auto, pure Hardware GPS-only (no Wi-Fi/Cell tracking), and Network-only modes.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_MAPS)
+    category(CATEGORY_PRIVACY)
+    dependsOn(mapsAuroraHubSuitePatch)
+    extendWith(EXTENSION_FILE)
+
+    execute {
+        ensureMapsLifecycleHooked()
+        MapsPatchKernel.ensureMapsLocationManagerHooked()
+        markMapsPatched("locationProviderPatched")
     }
 }

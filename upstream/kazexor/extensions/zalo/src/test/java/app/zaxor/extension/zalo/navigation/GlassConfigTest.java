@@ -160,4 +160,94 @@ public class GlassConfigTest {
             210f, 1800f, twoChar[0], twoChar[1], 100f, 1800f, 900f, 1956f, density);
         assertEquals(1800f + 24f + 9f, clampedTop[1], 0.01f);
     }
+
+    @Test
+    public void crystalDockOpticsPreserveClearSeeThroughBlurAndLowAlphaTint() {
+        // Default 8dp slider maps to ultra-clear 1.60dp optical mist (<=1.8dp cap, 0 stays 0)
+        assertEquals(0f, LiquidGlassNav.resolveDockBlurDp(0), 0.001f);
+        assertEquals(1.60f, LiquidGlassNav.resolveDockBlurDp(8), 0.01f);
+        assertEquals(1.8f, LiquidGlassNav.resolveDockBlurDp(16), 0.001f);
+
+        // Edge refraction bends light gracefully along outer sapphire bevel without erasing text
+        assertEquals(0f, LiquidGlassNav.resolveDockRefractDp(0), 0.001f);
+        assertEquals(12.0f, LiquidGlassNav.resolveDockRefractDp(24), 0.01f);
+        assertEquals(13.5f, LiquidGlassNav.resolveDockRefractDp(40), 0.001f);
+
+        // Dispersion stays refined diamond-prism glint (<=0.14f, zero neon color smear)
+        assertEquals(0f, LiquidGlassNav.resolveDockDispersion(0f), 0.001f);
+        assertEquals(0.13f, LiquidGlassNav.resolveDockDispersion(0.5f), 0.001f);
+        assertEquals(0.14f, LiquidGlassNav.resolveDockDispersion(1.0f), 0.001f);
+
+        // Dark mode stays ultra-transparent deep crystal obsidian (alpha <= 0x20 = ~12.5%)
+        int darkTint = LiquidGlassNav.resolveDockTintArgb(true, 0x48);
+        int darkAlpha = (darkTint >>> 24) & 0xFF;
+        assertTrue("Dark dock tint must stay crystal-transparent (<= 0x20), got " + darkAlpha,
+            darkAlpha >= 0x0C && darkAlpha <= 0x20);
+        assertEquals(0x00090D14, darkTint & 0x00FFFFFF);
+
+        // Light mode stays ultra-clear see-through crystal glass (alpha <= 0x2A = ~16%)
+        int lightTint = LiquidGlassNav.resolveDockTintArgb(false, 0x60);
+        int lightAlpha = (lightTint >>> 24) & 0xFF;
+        assertTrue("Light dock tint must stay ultra-clear glass (<= 0x2A), got " + lightAlpha,
+            lightAlpha >= 0x14 && lightAlpha <= 0x2A);
+        assertEquals(0x00FFFFFF, lightTint & 0x00FFFFFF);
+    }
+
+    @Test
+    public void unifiedCrystalSurfaceOpticsMatchDockClarityWhilePreservingTextContrast() {
+        assertEquals(0f, LiquidGlassNav.resolveSurfaceCrystalBlurDp(0), 0.001f);
+        assertEquals(2.40f, LiquidGlassNav.resolveSurfaceCrystalBlurDp(8), 0.01f);
+        assertEquals(2.4f, LiquidGlassNav.resolveSurfaceCrystalBlurDp(16), 0.001f);
+
+        assertEquals(0f, LiquidGlassNav.resolveSurfaceCrystalRefractDp(0), 0.001f);
+        assertEquals(12.96f, LiquidGlassNav.resolveSurfaceCrystalRefractDp(24), 0.01f);
+        assertEquals(14.5f, LiquidGlassNav.resolveSurfaceCrystalRefractDp(40), 0.001f);
+
+        // Dispersion stays strictly <= 0.08f to prevent rainbow border artifacts on circular QR/+ buttons (#107)
+        assertEquals(0f, LiquidGlassNav.resolveSurfaceCrystalDispersion(0f), 0.001f);
+        assertEquals(0.08f, LiquidGlassNav.resolveSurfaceCrystalDispersion(0.5f), 0.001f);
+        assertEquals(0.08f, LiquidGlassNav.resolveSurfaceCrystalDispersion(1.0f), 0.001f);
+
+        int darkSurface = LiquidGlassNav.resolveSurfaceCrystalTintArgb(true, 0x48, false);
+        int darkSurfaceA = (darkSurface >>> 24) & 0xFF;
+        assertTrue("Dark crystal bar tint stays obsidian-harmonized [0x18..0x30], got " + darkSurfaceA,
+            darkSurfaceA >= 0x18 && darkSurfaceA <= 0x30);
+        int lightSurface = LiquidGlassNav.resolveSurfaceCrystalTintArgb(false, 0x60, false);
+        int lightSurfaceA = (lightSurface >>> 24) & 0xFF;
+        assertTrue("Light crystal bar tint stays legible ice [0x32..0x54], got " + lightSurfaceA,
+            lightSurfaceA >= 0x32 && lightSurfaceA <= 0x54);
+
+        // Long-press popup overlay stays genuinely translucent while slightly richer than bars (#107)
+        int darkOverlayA = (LiquidGlassNav.resolveSurfaceCrystalTintArgb(true, 0x48, true) >>> 24) & 0xFF;
+        int lightOverlayA = (LiquidGlassNav.resolveSurfaceCrystalTintArgb(false, 0x60, true) >>> 24) & 0xFF;
+        assertTrue(darkOverlayA > darkSurfaceA && darkOverlayA <= 0x46);
+        assertTrue(lightOverlayA > lightSurfaceA && lightOverlayA <= 0x6A);
+
+        // Dark mode crystal bevel rim stays razor-sleek and translucent (Issue #107 follow-up)
+        assertTrue(LiquidGlassNav.resolveCrystalRimStrokeFactor(true, false) <= 0.85f);
+        assertTrue(LiquidGlassNav.resolveCrystalRimStrokeFactor(true, true) <= 0.80f);
+        assertTrue(LiquidGlassNav.resolveCrystalRimStrokeFactor(true, false)
+            < LiquidGlassNav.resolveCrystalRimStrokeFactor(false, false));
+        assertTrue(LiquidGlassNav.resolveCrystalRimPeakAlpha(true) <= 0x90);
+    }
+
+    @Test
+    public void messagesListPaddingTopGuardPreservesFullBleedAndInboxDockAcrossTabSwitches() {
+        // Standard mode (no Full-Bleed, no InboxFilter dock): preserve exact stock paddingTop.
+        assertEquals(126, LiquidGlassNav.computeMessagesListPaddingTop(126, 0, false, 126));
+        assertEquals(0, LiquidGlassNav.computeMessagesListPaddingTop(0, 0, false, 126));
+
+        // Full-Bleed ON with native Ưu tiên | Khác visible (InboxFilter OFF, Issue #115):
+        // J7() passes headerHeight (126) -> must include actionBar topOverlap (260) = 386.
+        assertEquals(386, LiquidGlassNav.computeMessagesListPaddingTop(126, 260, false, 386));
+        // E7() passes 0 -> must still keep actionBar topOverlap (260) so Khác never slides under Tìm kiếm.
+        assertEquals(260, LiquidGlassNav.computeMessagesListPaddingTop(0, 260, false, 386));
+        // Negative stock input is safely clamped to 0 before adding topOverlap.
+        assertEquals(260, LiquidGlassNav.computeMessagesListPaddingTop(-10, 260, false, 0));
+
+        // InboxFilter dock visible: never let J7/E7 wipe out dock clearance already applied to RecyclerView.
+        assertEquals(420, LiquidGlassNav.computeMessagesListPaddingTop(126, 260, true, 420));
+        assertEquals(420, LiquidGlassNav.computeMessagesListPaddingTop(0, 260, true, 420));
+        assertEquals(150, LiquidGlassNav.computeMessagesListPaddingTop(150, 0, true, 120));
+    }
 }

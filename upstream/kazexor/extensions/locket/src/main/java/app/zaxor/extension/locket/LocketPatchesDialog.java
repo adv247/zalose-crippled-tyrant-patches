@@ -133,6 +133,7 @@ final class LocketPatchesDialog extends Dialog {
     private EditText searchInput;
     private View searchClearBtn;
     private FrameLayout smartFilterHost;
+    private Runnable refreshHeroRef;
     private String smartFilter = AuroraHubChrome.FILTER_ALL;
     private View emptySearchView;
     private TextView legendView;
@@ -392,6 +393,22 @@ final class LocketPatchesDialog extends Dialog {
             pauseAffectedRows.add(vfRow);
             registerSearchEntry(vfRow, null, "master chung bieu tuong khung ngam viewfinder icons overlay buttons camera grid timer mic live", "");
         }
+        View pillRow = ui.addToggleRow(
+                masterCard,
+                "ic_settings",
+                theme.aurora.textPrimary,
+                AuroraTokens.withAlpha(theme.aurora.textPrimary, theme.aurora.dark ? 22 : 16),
+                LocketI18n.tr("N\u00fat n\u1ed5i X0R tr\u00ean m\u00e0n h\u00ecnh", "Floating X0R button"),
+                LocketI18n.tr(
+                        "T\u1eaft m\u1eb7c \u0111\u1ecbnh \u0111\u1ec3 ch\u1ee5p m\u00e0n h\u00ecnh kh\u00f4ng b\u1ecb d\u00ednh (lu\u00f4n m\u1edf \u0111\u01b0\u1ee3c trong C\u00e0i \u0111\u1eb7t Locket \u2192 H\u1ed7 tr\u1ee3)",
+                        "Off by default to keep screenshots clean (always available in Locket Settings \u2192 Support)"
+                ),
+                LocketPatchFeature.ToggleMode.LIVE,
+                LocketPatchesSettings.isFloatingHubPillVisible(),
+                checked -> LocketPatchesSettings.setFloatingHubPillVisible(hostActivity, checked),
+                null
+        );
+        registerSearchEntry(pillRow, null, "master chung nut noi x0r floating button pill screenshot chup man hinh settings cai dat live", "");
         registerSearchSection(ui.addSection(content, LocketI18n.tr("CHUNG", "MASTER"), masterCard), masterCard);
 
         // 2. Data-driven feature sections from LocketPatchFeature registry
@@ -718,7 +735,7 @@ final class LocketPatchesDialog extends Dialog {
                             "ic_gold_heart",
                             LocketTheme.COLOR_GOLD,
                             LocketTheme.COLOR_GOLD_TINT,
-                            LocketI18n.tr("Mở kho chọn 35 biểu tượng", "Open 35-icon launcher picker"),
+                            LocketI18n.tr("Mở kho chọn 35+ biểu tượng", "Open 35+ launcher icon picker"),
                             buildAppIconStudioSubtitle(),
                             LocketTheme.COLOR_WHITE,
                             () -> new LocketAppIconDialog(hostActivity, theme, () -> {
@@ -735,6 +752,33 @@ final class LocketPatchesDialog extends Dialog {
                             "",
                             () -> LocketPatchesSettings.isApplied(LocketPatchFeature.APP_ICON_STUDIO)
                                     && LocketPatchesSettings.isActive(LocketPatchFeature.APP_ICON_STUDIO)
+                    );
+                }
+                if (feature == LocketPatchFeature.AMOLED_BACKDROP_THEME) {
+                    TextView themeStudioSub = ui.addActionRow(
+                            card,
+                            "ic_sparkle",
+                            LocketTheme.COLOR_GOLD,
+                            LocketTheme.COLOR_GOLD_TINT,
+                            LocketI18n.tr("Mở Studio Giao Diện AMOLED, Thẻ & Bộ 1 Chạm", "Open AMOLED Theme, Surface & 1-Tap Lookbook Studio"),
+                            LocketI18n.tr(
+                                    "6 bộ giao diện 1 chạm, 10 nền tối AMOLED + mã Hex tự do & 5 kiểu thẻ/bong bóng chat áp trực tiếp",
+                                    "6 one-tap theme combos, 10 dark AMOLED backdrops + custom hex & 5 card/chat surface styles live"
+                            ),
+                            LocketTheme.COLOR_WHITE,
+                            () -> new LocketBackdropThemeStudioDialog(hostActivity, theme, () -> {
+                                updateFeatureOptionRowStates(LocketPatchFeature.AMOLED_BACKDROP_THEME);
+                                updateFeatureOptionRowStates(LocketPatchFeature.CUSTOM_GOLD_COLOR);
+                            }).show()
+                    );
+                    View themeRow = (View) themeStudioSub.getParent().getParent();
+                    registerSearchEntry(
+                            themeRow,
+                            null,
+                            LocketI18n.sectionHeader(section) + " " + featTitle + " theme amoled giao dien nen toi surface bubble hex combo custom",
+                            "",
+                            () -> LocketPatchesSettings.isApplied(LocketPatchFeature.AMOLED_BACKDROP_THEME)
+                                    && LocketPatchesSettings.isActive(LocketPatchFeature.AMOLED_BACKDROP_THEME)
                     );
                 }
                 if (feature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER) {
@@ -1006,7 +1050,7 @@ final class LocketPatchesDialog extends Dialog {
                     registerSearchEntry(
                             vwRow,
                             null,
-                            LocketI18n.sectionHeader(section) + " " + featTitle + " vip widget slideshow khung vien gold glow neon cyber polaroid man hinh chinh",
+                            LocketI18n.sectionHeader(section) + " " + featTitle + " vip widget customize widget tuy chinh tien ich slideshow khung vien gold glow neon cyber polaroid man hinh chinh",
                             "",
                             () -> LocketPatchesSettings.isApplied(LocketPatchFeature.VIP_WIDGET_STUDIO)
                                     && LocketPatchesSettings.isActive(LocketPatchFeature.VIP_WIDGET_STUDIO)
@@ -1018,22 +1062,21 @@ final class LocketPatchesDialog extends Dialog {
                             "ic_text",
                             LocketTheme.COLOR_GOLD,
                             LocketTheme.COLOR_GOLD_TINT,
-                            LocketI18n.tr("Mở Studio Phông Chữ & Nạp .TTF/.OTF", "Open Global Font & .TTF/.OTF Studio"),
+                            LocketI18n.tr("Mở Studio Phông Chữ, Cỡ Chữ & Nạp .TTF/.OTF", "Open Global Font, Scale & .TTF/.OTF Studio"),
                             LocketI18n.tr(
-                                    "Xem trước trực tiếp 6 kiểu chữ hệ thống hoặc nhập file .ttf / .otf riêng",
-                                    "Live preview 6 curated typefaces or import your own .ttf / .otf font file"
+                                    "8 kiểu chữ hệ thống + nhập .ttf/.otf riêng + phóng cỡ chữ 85%–125% áp trực tiếp trên Compose 2.2.3+",
+                                    "8 curated typefaces + custom .ttf/.otf import + 85%–125% UI font scaling live on Compose 2.2.3+"
                             ),
                             LocketTheme.COLOR_WHITE,
                             () -> new LocketFontStudioDialog(hostActivity, theme, () -> {
                                 updateFeatureOptionRowStates(LocketPatchFeature.CUSTOM_APP_FONT);
-                                showRestartBanner();
                             }).show()
                     );
                     View fontRow = (View) fontSub.getParent().getParent();
                     registerSearchEntry(
                             fontRow,
                             null,
-                            LocketI18n.sectionHeader(section) + " " + featTitle + " font phong chu ttf otf serif monospace typeface studio",
+                            LocketI18n.sectionHeader(section) + " " + featTitle + " font phong chu co chu scale ttf otf serif monospace cursive typeface studio",
                             "",
                             () -> LocketPatchesSettings.isApplied(LocketPatchFeature.CUSTOM_APP_FONT)
                                     && LocketPatchesSettings.isActive(LocketPatchFeature.CUSTOM_APP_FONT)
@@ -1045,10 +1088,10 @@ final class LocketPatchesDialog extends Dialog {
                             "ic_sparkle",
                             LocketTheme.COLOR_GOLD,
                             LocketTheme.COLOR_GOLD_TINT,
-                            LocketI18n.tr("Mở Bảng Màu Gold & Điểm Nhấn", "Open Gold Theme & Accent Studio"),
+                            LocketI18n.tr("Mở Bảng Màu Gold & Điểm Nhấn (12 Màu + Hex)", "Open Gold Theme & Accent Studio (12 Colors + Hex)"),
                             LocketI18n.tr(
-                                    "Chọn 1 trong 8 màu chuẩn Locket (Vàng, Hồng Neon, Cyber Cyan, Lavender...) có xem trước",
-                                    "Pick from 8 curated Locket palette colors (Gold, Hot Pink, Cyber Cyan, Lavender...) with live preview"
+                                    "12 màu chuẩn + nhập mã #RRGGBB tự do đổi màu nút, viền & huy hiệu trực tiếp trên Locket 2.2.3+",
+                                    "12 curated colors + custom #RRGGBB hex live across Locket 2.2.3+ Compose buttons, rings & badges"
                             ),
                             LocketTheme.COLOR_WHITE,
                             () -> new LocketAccentColorStudioDialog(hostActivity, theme, () -> {
@@ -1516,7 +1559,7 @@ final class LocketPatchesDialog extends Dialog {
                     registerSearchEntry(
                             vaRow,
                             null,
-                            LocketI18n.sectionHeader(section) + " " + featTitle + " voice fx chipmunk deep bass bgm mp3 m4a mixer video audio studio",
+                            LocketI18n.sectionHeader(section) + " " + featTitle + " voice fx chipmunk deep bass bgm mp3 m4a mixer video quay video audio studio",
                             "",
                             () -> LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_BGM_VOICE_FX)
                                     && LocketPatchesSettings.isActive(LocketPatchFeature.VIDEO_BGM_VOICE_FX)
@@ -1963,6 +2006,16 @@ final class LocketPatchesDialog extends Dialog {
         return active;
     }
 
+    private int countAppliedFeatures() {
+        int applied = 0;
+        for (LocketPatchFeature f : LocketPatchFeature.values()) {
+            if (LocketPatchesSettings.isApplied(f)) {
+                applied++;
+            }
+        }
+        return applied;
+    }
+
     private void refreshSmartFilterStrip() {
         if (smartFilterHost == null) return;
         int total = 0;
@@ -1979,6 +2032,9 @@ final class LocketPatchesDialog extends Dialog {
             if (entry.featureId != null && recents.contains(entry.featureId)) recentsCount++;
         }
         smartFilterHost.removeAllViews();
+        if (refreshHeroRef != null) {
+            refreshHeroRef.run();
+        }
         smartFilterHost.addView(AuroraHubChrome.buildSmartFilterStrip(
                 hostActivity, theme.aurora, smartFilter, total, active, favsCount, recentsCount,
                 LocketI18n.isVietnamese(), fid -> {
@@ -2404,7 +2460,7 @@ final class LocketPatchesDialog extends Dialog {
                     public String getNonSensitiveFlagsSummary() {
                         return "paused=" + LocketPatchesSettings.isPaused()
                                 + ", active=" + countActiveFeatures()
-                                + "/" + LocketPatchesSettings.getAppliedPatchCount()
+                                + "/" + countAppliedFeatures()
                                 + ", logMode=" + LocketPatchesLogger.getMode().id
                                 + ", vfIcons=" + LocketPatchesSettings.isViewfinderIconsVisible();
                     }
@@ -2415,21 +2471,26 @@ final class LocketPatchesDialog extends Dialog {
                     }
                 });
 
-        View hero = AuroraHubChrome.buildHeroDashboard(
-                hostActivity,
-                brand,
-                theme.auroraConfig,
-                theme.aurora,
-                countActiveFeatures(),
-                LocketPatchesSettings.getAppliedPatchCount(),
-                LocketI18n.isVietnamese(),
-                () -> {
-                    dismiss();
-                    LocketPatchesEntry.show(hostActivity);
-                },
-                this::dismiss
-        );
-        wrap.addView(hero);
+        final FrameLayout heroHost = new FrameLayout(hostActivity);
+        refreshHeroRef = () -> {
+            heroHost.removeAllViews();
+            heroHost.addView(AuroraHubChrome.buildHeroDashboard(
+                    hostActivity,
+                    brand,
+                    theme.auroraConfig,
+                    theme.aurora,
+                    countActiveFeatures(),
+                    countAppliedFeatures(),
+                    LocketI18n.isVietnamese(),
+                    () -> {
+                        dismiss();
+                        LocketPatchesEntry.show(hostActivity);
+                    },
+                    this::dismiss
+            ));
+        };
+        refreshHeroRef.run();
+        wrap.addView(heroHost);
 
         headerPausedPill = ui.buildPill(
                 LocketI18n.tr("ĐANG TẠM DỪNG TẤT CẢ BẢN VÁ", "ALL PATCHES PAUSED"),

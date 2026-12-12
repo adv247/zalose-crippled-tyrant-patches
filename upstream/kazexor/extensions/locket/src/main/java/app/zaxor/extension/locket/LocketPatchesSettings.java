@@ -44,6 +44,7 @@ public final class LocketPatchesSettings {
     static final String KEY_LANGUAGE = "lp_language";
     static final String KEY_CUSTOM_CAPTIONS_SPEC = "lp_custom_captions_spec";
     static final String KEY_VIEWFINDER_ICONS_VISIBLE = "lp_viewfinder_icons_visible";
+    static final String KEY_FLOATING_HUB_PILL = "lp_floating_hub_pill";
     static final String KEY_LAST_CUSTOM_TIMER_SEC = "lp_last_custom_timer_sec";
 
     private static final EnumSet<LocketPatchFeature> APPLIED =
@@ -297,7 +298,10 @@ public final class LocketPatchesSettings {
 
     public static void setPaused(Context context, boolean paused) {
         setBoolean(context, KEY_PAUSED, paused);
+        LocketComposeThemeEngine.invalidateCache();
+        LocketCustomFontManager.invalidateCache();
         LocketPatchesEntry.applyWindowPreferences(LocketPatchesEntry.getCurrentActivity());
+        LocketComposeThemeEngine.refreshLiveHostUi(LocketPatchesEntry.getCurrentActivity());
         LocketPhotoProcessor.syncPreviewImplementationMode();
         LocketGridDrawable.refreshAll();
         if (paused) {
@@ -329,6 +333,30 @@ public final class LocketPatchesSettings {
     public static void setViewfinderIconsVisible(Context context, boolean visible) {
         setBoolean(context, KEY_VIEWFINDER_ICONS_VISIBLE, visible);
         LocketGridDrawable.refreshAll();
+    }
+
+    /**
+     * Live visibility preference for the floating "X0R" corner pill (#116):
+     * defaults to {@code false} whenever the native in-Settings entry row is installed (keeping
+     * screenshots clean), while automatically falling back to {@code true} only if native
+     * Settings row injection was unavailable.
+     */
+    public static boolean isFloatingHubPillVisible() {
+        boolean defaultVisible = defaultFloatingHubPillVisible(LocketPatchesEntry.isNativeSettingsEntryInstalled());
+        SharedPreferences prefs = preferences();
+        if (prefs == null || !prefs.contains(KEY_FLOATING_HUB_PILL)) {
+            return defaultVisible;
+        }
+        return prefs.getBoolean(KEY_FLOATING_HUB_PILL, defaultVisible);
+    }
+
+    static boolean defaultFloatingHubPillVisible(boolean nativeSettingsEntryInstalled) {
+        return !nativeSettingsEntryInstalled;
+    }
+
+    public static void setFloatingHubPillVisible(Context context, boolean visible) {
+        setBoolean(context, KEY_FLOATING_HUB_PILL, visible);
+        LocketPatchesEntry.refreshFloatingHubPill(context);
     }
 
     public static Context getAppContext() {
@@ -432,11 +460,6 @@ public final class LocketPatchesSettings {
             LocketGridDrawable.refreshAll();
         } else if (feature == LocketPatchFeature.MUSIC_CAPTION_SPOOFER) {
             LocketNowPlayingSync.pushEffectiveMusicToJs();
-        } else if (feature == LocketPatchFeature.CUSTOM_GOLD_COLOR) {
-            LocketCleanWidget.requestWidgetRefresh(appContext);
-            LocketGridDrawable.refreshAll();
-        } else if (feature == LocketPatchFeature.AMOLED_BACKDROP_THEME) {
-            LocketBackdropTheme.refreshAttachedViews();
         } else if (feature == LocketPatchFeature.FIX_WEATHER_LOCATION_OVERLAYS
                 || feature == LocketPatchFeature.STREAK_NUDGE_SILENCER
                 || feature == LocketPatchFeature.COPY_TEXT) {
@@ -495,6 +518,19 @@ public final class LocketPatchesSettings {
             LocketOverlayFallback.clearWeatherCache();
         } else if (feature == LocketPatchFeature.APP_CHAT_LOCK) {
             LocketAppLock.onSettingsChanged();
+        } else if (feature == LocketPatchFeature.AMOLED_BACKDROP_THEME
+                || feature == LocketPatchFeature.CUSTOM_GOLD_COLOR
+                || feature == LocketPatchFeature.BACKGROUND_BLUR) {
+            LocketComposeThemeEngine.invalidateCache();
+            LocketBackdropTheme.refreshAttachedViews();
+            LocketComposeThemeEngine.refreshLiveHostUi(null);
+            if (feature == LocketPatchFeature.CUSTOM_GOLD_COLOR) {
+                LocketCleanWidget.requestWidgetRefresh(appContext);
+                LocketGridDrawable.refreshAll();
+            }
+        } else if (feature == LocketPatchFeature.CUSTOM_APP_FONT) {
+            LocketCustomFontManager.invalidateCache();
+            LocketComposeThemeEngine.refreshLiveHostUi(null);
         } else if (feature == LocketPatchFeature.SELFIE_SCREEN_FLASH) {
             if (!enabled) {
                 LocketScreenFlash.restoreImmediate();
@@ -640,6 +676,13 @@ public final class LocketPatchesSettings {
             if (option == LocketPatchOption.HQ_VIDEO_BITRATE_KBPS && val == 0) {
                 return LocketI18n.tr("Tự động", "Auto");
             }
+            if (option == LocketPatchOption.HQ_MAX_RECORDING_SEC && LocketLifecycle.isNative223Host()) {
+                int nativeCap = option.effectiveMaxValue(true);
+                if (val > nativeCap) {
+                    return nativeCap + " " + LocketI18n.unitLabel(option.unit)
+                            + LocketI18n.tr(" (tối đa 2.2.3+)", " (2.2.3+ cap)");
+                }
+            }
             if (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC) {
                 return val <= 0 ? LocketI18n.tr("Tắt", "Off") : (val + " " + LocketI18n.tr("giây", "s"));
             }
@@ -766,6 +809,13 @@ public final class LocketPatchesSettings {
                     return p.value;
                 }
             }
+            if (option == LocketPatchOption.GOLD_ACCENT_COLOR
+                    || option == LocketPatchOption.BACKDROP_THEME_PRESET) {
+                String validHex = LocketAccentColorEngine.normalizeValidHexOrNull(candidate);
+                if (validHex != null) {
+                    return validHex;
+                }
+            }
         }
         return option.defaultValue;
     }
@@ -817,10 +867,20 @@ public final class LocketPatchesSettings {
         } else if (option.feature == LocketPatchFeature.MUSIC_CAPTION_SPOOFER) {
             LocketNowPlayingSync.pushEffectiveMusicToJs();
         } else if (option == LocketPatchOption.GOLD_ACCENT_COLOR) {
+            LocketComposeThemeEngine.invalidateCache();
+            LocketComposeThemeEngine.refreshLiveHostUi(null);
             LocketCleanWidget.requestWidgetRefresh(appContext);
             LocketGridDrawable.refreshAll();
-        } else if (option == LocketPatchOption.BACKDROP_THEME_PRESET) {
+        } else if (option == LocketPatchOption.BACKDROP_THEME_PRESET
+                || option == LocketPatchOption.BACKDROP_SURFACE_STYLE) {
+            LocketComposeThemeEngine.invalidateCache();
             LocketBackdropTheme.refreshAttachedViews();
+            LocketComposeThemeEngine.refreshLiveHostUi(null);
+        } else if (option == LocketPatchOption.CUSTOM_FONT_PRESET
+                || option == LocketPatchOption.CUSTOM_FONT_WEIGHT_BOLD
+                || option == LocketPatchOption.CUSTOM_FONT_SCALE_PCT) {
+            LocketCustomFontManager.invalidateCache();
+            LocketComposeThemeEngine.refreshLiveHostUi(null);
         } else if (option == LocketPatchOption.STREAK_GUARD_ENABLED
                 || option == LocketPatchOption.STREAK_GUARD_HOUR) {
             LocketStreakGuard.scheduleNextDailyReminder(appContext);
@@ -859,8 +919,10 @@ public final class LocketPatchesSettings {
             return false;
         }
         if (option.isNumeric()) {
-            int defVal = option.clampInt(parseIntOrDefault(effectiveDefault(option), option.minValue));
-            return getOptionInt(option) != defVal;
+            int effectiveMax = option.effectiveMaxValue(LocketLifecycle.isNative223Host());
+            int defVal = Math.min(option.clampInt(parseIntOrDefault(effectiveDefault(option), option.minValue)), effectiveMax);
+            int curVal = Math.min(getOptionInt(option), effectiveMax);
+            return curVal != defVal;
         }
         if (option.type == LocketPatchOption.Type.BOOL) {
             boolean defVal = "true".equalsIgnoreCase(effectiveDefault(option));

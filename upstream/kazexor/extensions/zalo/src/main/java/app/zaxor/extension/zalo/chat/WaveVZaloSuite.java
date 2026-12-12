@@ -56,6 +56,7 @@ import app.zaxor.extension.zalo.buglog.Patch;
 import app.zaxor.extension.zalo.buglog.ZaxorLog;
 import app.zaxor.extension.zalo.settings.ZaxorPrefs;
 import app.zaxor.extension.zalo.shared.ZaloEnv;
+import app.zaxor.extension.zalo.ui.ZaloUi;
 
 /**
  * Wave V non-root runtime enhancements for Zalo X0R (+10 modular features).
@@ -188,6 +189,7 @@ public final class WaveVZaloSuite {
             if (installed) return;
             installed = true;
         }
+        AutoCacheJanitor.runStartupSweepIfDue(app);
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityCreated(Activity activity, Bundle savedInstanceState) { }
             @Override public void onActivityStarted(Activity activity) { }
@@ -1165,7 +1167,7 @@ public final class WaveVZaloSuite {
             if (host != null && !host.isFinishing() && !host.isDestroyed()) {
                 try {
                     boolean vi = ZaloEnv.isVietnamese(Patch.CONFIRM_UNFRIEND_LEAVE_GROUP, host);
-                    new AlertDialog.Builder(host)
+                    new AlertDialog.Builder(host, ZaloUi.dialogTheme(ZaloUi.isDarkMode(host)))
                             .setTitle(vi ? "Xác nhận hành động" : "Confirm action")
                             .setMessage(vi
                                     ? "Bạn có chắc muốn thực hiện: \"" + actionLabel + "\"?"
