@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-12T17:59:48",
-  "description": "## [1.120.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.119.0...v1.120.0) (2026-12-12)\n\n### ✨ New Features\n\n* **all-apps:** unlock verified hidden client flags across Locket, Photos, and Zalo ([9532108](https://github.com/k4z3x0r/kazexor-patches/commit/953210815192277c29c430573491321dce3ae2e7))\n\n### 🐛 Bug Fixes\n\n* **photos,maps:** default Photos GmsCore/MicroG-RE ON with variant routing & Dynamite guard ([#120](https://github.com/k4z3x0r/kazexor-patches/issues/120)), restore Maps Android 10-11 minSdk=29 & base Dynamite/API-30 safety ([#118](https://github.com/k4z3x0r/kazexor-patches/issues/118)) ([030e65a](https://github.com/k4z3x0r/kazexor-patches/commit/030e65aee95b6fd92640345af059e6273da367f8))",
-  "download_url": "https://github.com/k4z3x0r/kazexor-patches/releases/download/v1.120.0/patches-1.120.0.mpp",
+  "created_at": "2026-12-13T08:47:58",
+  "description": "## [1.136.0](https://github.com/k4z3x0r/kazexor-patches/compare/v1.135.1...v1.136.0) (2026-12-13)\n\n### ✨ New Features\n\n* **locket:** unlock all 7 remaining Locket 2.2.3 native Remote Config hidden flags ([cb58aba](https://github.com/k4z3x0r/kazexor-patches/commit/cb58abacbaf459697d624c2195a3f4bb726dcdb3))\n* **zalo:** add 0 MB Google Photos Mod media sync bridge (Pictures/Zalo & Movies/Zalo, SHA-256 deduplicated) ([d415736](https://github.com/k4z3x0r/kazexor-patches/commit/d41573608dc2f0076a96df360893d5d4152adb47))\n* **zalo:** wire 22 Wave-2 verified hidden client flags into ZaloRemoteConfig Lab ([f148b42](https://github.com/k4z3x0r/kazexor-patches/commit/f148b42afd87ec2b4a850fa92f560ab2cab07118))",
+  "download_url": "https://github.com/k4z3x0r/kazexor-patches/releases/download/v1.136.0/patches-1.136.0.mpp",
   "signature_download_url": "",
-  "version": "1.120.0"
+  "version": "1.136.0"
 }

@@ -55,6 +55,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 import app.zaxor.aurora.AuroraComponents;
 import app.zaxor.aurora.AuroraConfig;
@@ -95,6 +96,23 @@ public final class ZaloUi {
     /** Drawables made by {@link #zdsIcon}: child rows re-tint only these, not swatches or avatars. */
     private static final Set<Drawable> ZDS_ICONS = Collections.synchronizedSet(
         Collections.newSetFromMap(new WeakHashMap<>()));
+
+    /** Lock-free caches eliminating hundreds of Binder IPC, reflection, and resources.arsc scans on Settings open. */
+    private static final ConcurrentHashMap<String, Integer> ZDS_ICON_ID_CACHE = new ConcurrentHashMap<>(128);
+    private static final ConcurrentHashMap<String, Integer> COLOR_RES_ID_CACHE = new ConcurrentHashMap<>(32);
+    private static volatile String cachedHostVersion;
+    private static volatile Constructor<?> cachedRobotoCtor;
+    private static volatile boolean robotoCtorResolved;
+    private static volatile AuroraTokens.AuroraPalette cachedPalette;
+    private static volatile boolean cachedPaletteDark;
+    private static volatile long cachedPaletteTimestampMs;
+    private static final long PALETTE_CACHE_TTL_MS = 250L;
+
+    /** Clears the short-lived Aurora palette cache immediately after a theme/language change. */
+    public static void invalidatePaletteCache() {
+        cachedPalette = null;
+        cachedPaletteTimestampMs = 0L;
+    }
 
     private static final int CHILD_SLIDE_DP = 12;
 
@@ -224,8 +242,15 @@ public final class ZaloUi {
     }
 
     private static int resourceColor(Context context, String name, int fallback) {
-        int resourceId = context.getResources().getIdentifier(
-                name, "color", context.getPackageName());
+        String key = context.getPackageName() + ':' + name;
+        Integer cached = COLOR_RES_ID_CACHE.get(key);
+        int resourceId;
+        if (cached != null) {
+            resourceId = cached;
+        } else {
+            resourceId = context.getResources().getIdentifier(name, "color", context.getPackageName());
+            COLOR_RES_ID_CACHE.putIfAbsent(key, resourceId);
+        }
         if (resourceId == 0) return fallback;
         try {
             return context.getColorStateList(resourceId).getDefaultColor();
@@ -237,34 +262,38 @@ public final class ZaloUi {
 
     /** Authentic Zalo X0R identity spec for the Aurora X0R Design System. */
     public static AuroraTokens.BrandSpec brandSpec(Context context) {
-        String hostVer = AuroraHubChrome.resolveHostVersion(context);
+        String hostVer = cachedHostVersion;
+        if (hostVer == null) {
+            hostVer = AuroraHubChrome.resolveHostVersion(context);
+            cachedHostVersion = hostVer != null ? hostVer : "";
+        }
         boolean vi = ZaloEnv.isVietnamese(Patch.CORE, context);
         boolean tr = !vi && ZaloEnv.isTurkish(context);
         String[] changelog = vi
             ? new String[] {
-                "Aurora X0R v5.0 Spatial Glass: 20 Bản Vá Tinh Hoa (gọt từ 141 bản, mất 0 tính năng), Kính 120Hz & API 31+ Blur",
+                "Aurora v5.0 Spatial Glass: 20 Bản Vá Tinh Hoa (gọt từ 141 bản, mất 0 tính năng), Kính 120Hz & API 31+ Blur",
                 "Độc quyền VN: Quét/Tạo VietQR 45+ Ngân hàng, Che mờ & Đóng dấu CCCD, Két AES-256 (.kxv) & Lịch Im Lặng VIP",
                 "Thẻ giải thích kép Khi BẬT / Khi TẮT trực tiếp trên từng công tắc, hỗ trợ 222+ ngôn ngữ chuẩn RTL",
                 "PrismGlass AGSL tự viết, Ghi âm cuộc gọi thuần Java, Chống lừa đảo Punycode & Chống trễ thông báo"
             }
             : tr
             ? new String[] {
-                "Aurora X0R v5.0 Spatial Glass: 20 Amiral Gemisi Paket, 120Hz yaylı hareket ve API 31+ Bulanıklık",
+                "Aurora v5.0 Spatial Glass: 20 Amiral Gemisi Paket, 120Hz yaylı hareket ve API 31+ Bulanıklık",
                 "Özel Stüdyolar: VietQR, Gizlilik Mozaik, Yerel AES-256 Kasa (.kxv) ve VIP Sessiz Saatler",
                 "Her anahtarda Açık / Kapalı davranış kartları ve 222+ dil RTL desteği",
                 "PrismGlass AGSL, Saf Java Arama Kaydı, Kimlik Avı Koruması ve Hızlı Bildirimler"
             }
             : new String[] {
-                "Aurora X0R v5.0 Spatial Glass: 20 Curated Flagship Suites (consolidated from 141, zero feature loss) & API 31+ Blur",
+                "Aurora v5.0 Spatial Glass: 20 Curated Flagship Suites (consolidated from 141, zero feature loss) & API 31+ Blur",
                 "Exclusive Studios: Offline VietQR (45+ Banks), Privacy Mosaic & ID Stamp, AES-256 (.kxv) Vault & Quiet VIP Schedule",
                 "Inline expandable When ON / When OFF dual behavior cards on every toggle across 222+ languages & RTL",
                 "Clean-room PrismGlass AGSL, Pure-Java Call Recorder, Anti-Phishing Shield & Fast Push Accelerator"
             };
         String subtitle = vi
-            ? "Aurora X0R v5.0 • 20 Bản Vá Tinh Hoa • Không cần Root"
-            : (tr ? "Aurora X0R v5.0 • 20 Paket • %100 Root Gerektirmez" : "Aurora X0R v5.0 • 20 Flagship Suites • Non-Root");
+            ? "Aurora v5.0 • 20 Bản Vá Tinh Hoa • Không cần Root"
+            : (tr ? "Aurora v5.0 • 20 Paket • %100 Root Gerektirmez" : "Aurora v5.0 • 20 Flagship Suites • Non-Root");
         return new AuroraTokens.BrandSpec(
-            "Zalo X0R",
+            "Zalo Aurora",
             subtitle,
             ZaxorBuildInfo.version(),
             hostVer,
@@ -278,8 +307,17 @@ public final class ZaloUi {
 
     /** Resolves the active Aurora palette while respecting Zalo's internal dark toggle in Auto mode. */
     public static AuroraTokens.AuroraPalette auroraPalette(Context context, boolean darkMode) {
+        long now = android.os.SystemClock.uptimeMillis();
+        AuroraTokens.AuroraPalette existing = cachedPalette;
+        if (existing != null && cachedPaletteDark == darkMode && (now - cachedPaletteTimestampMs) < PALETTE_CACHE_TTL_MS) {
+            return existing;
+        }
         AuroraConfig cfg = AuroraConfig.load(context);
-        return AuroraTokens.resolve(context, darkMode, cfg, brandSpec(context));
+        AuroraTokens.AuroraPalette resolved = AuroraTokens.resolve(context, darkMode, cfg, brandSpec(context));
+        cachedPaletteDark = darkMode;
+        cachedPaletteTimestampMs = now;
+        cachedPalette = resolved;
+        return resolved;
     }
 
     private static int surfaceColor(Context context, boolean darkMode) {
@@ -309,13 +347,26 @@ public final class ZaloUi {
     }
 
     private static TextView label(Context context, String value, boolean darkMode) {
-        TextView text;
-        try {
-            Constructor<?> constructor = Class.forName("com.zing.zalo.ui.widget.RobotoTextView")
-                    .getConstructor(Context.class);
-            text = (TextView) constructor.newInstance(context);
-        } catch (ReflectiveOperationException | ClassCastException | SecurityException failure) {
-            ZaxorLog.swallowedOnce(Patch.CORE, "ZaloUi", "RobotoTextView unavailable, using TextView", failure);
+        TextView text = null;
+        if (!robotoCtorResolved) {
+            robotoCtorResolved = true;
+            try {
+                cachedRobotoCtor = Class.forName("com.zing.zalo.ui.widget.RobotoTextView")
+                        .getConstructor(Context.class);
+            } catch (ReflectiveOperationException | ClassCastException | SecurityException failure) {
+                ZaxorLog.swallowedOnce(Patch.CORE, "ZaloUi", "RobotoTextView unavailable, using TextView", failure);
+                cachedRobotoCtor = null;
+            }
+        }
+        Constructor<?> ctor = cachedRobotoCtor;
+        if (ctor != null) {
+            try {
+                text = (TextView) ctor.newInstance(context);
+            } catch (ReflectiveOperationException | ClassCastException | SecurityException failure) {
+                ZaxorLog.swallowedOnce(Patch.CORE, "ZaloUi", "RobotoTextView instantiation failed, using TextView", failure);
+            }
+        }
+        if (text == null) {
             text = new TextView(context);
         }
         text.setText(ZaloEnv.localizeIfTurkish(context, value));
@@ -881,8 +932,17 @@ public final class ZaloUi {
     }
 
     public static Drawable zdsIcon(Context context, String name, boolean darkMode) {
-        int id = context.getResources().getIdentifier("zds_ic_" + name + "_line_24", "drawable",
-            context.getPackageName());
+        if (context == null || name == null || name.isEmpty()) return null;
+        String pkg = context.getPackageName();
+        String cacheKey = pkg + ':' + name;
+        Integer cachedId = ZDS_ICON_ID_CACHE.get(cacheKey);
+        int id;
+        if (cachedId != null) {
+            id = cachedId;
+        } else {
+            id = context.getResources().getIdentifier("zds_ic_" + name + "_line_24", "drawable", pkg);
+            ZDS_ICON_ID_CACHE.putIfAbsent(cacheKey, id);
+        }
         if (id == 0) return null;
         try {
             Drawable icon = context.getDrawable(id);
@@ -1032,7 +1092,7 @@ public final class ZaloUi {
         bar.addView(pageTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         TextView badge = new TextView(context);
-        badge.setText("X0R v5");
+        badge.setText("Aurora v5");
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         badge.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         badge.setTextColor(p.accentInk);
