@@ -14,7 +14,10 @@ package app.zaxor.extension.instagram;
 import android.content.Context;
 
 import java.net.URI;
+import java.util.Collections;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Clean-room static bridge invoked by Instagram X0R Morphe bytecode hooks.
@@ -29,6 +32,7 @@ public final class InstagramHooks {
         "igsh", "igshid", "utm_source", "utm_medium", "utm_campaign",
         "utm_content", "utm_term", "fbclid", "s", "si", "ref"
     };
+    private static final Set<String> ARCHIVED_VIEW_ONCE_URLS = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     private InstagramHooks() {}
 
@@ -42,6 +46,7 @@ public final class InstagramHooks {
         }
         InstagramProxyRouter.applyIfConfigured();
         InstagramAudioStudio.init(ctx);
+        InstagramSystemAndChatEngine.applyNotificationChannelCustomization(ctx);
         InstagramRuntime.install(ctx);
     }
 
@@ -53,6 +58,10 @@ public final class InstagramHooks {
     public static boolean shouldBlockRequestPath(String rawPath) {
         if (rawPath == null || rawPath.isEmpty()) return false;
         String path = rawPath.toLowerCase(Locale.ROOT);
+        if (InstagramPrivacyAndDmEngine.shouldBlockExtendedPath(path)
+                || InstagramSystemAndChatEngine.shouldBlockWave4SystemPath(path)) {
+            return true;
+        }
         // Never interfere with Live broadcasts (prevents Live-mode crashes)
         if (path.contains("/live/") || path.contains("broadcast/")) {
             return false;
@@ -74,19 +83,79 @@ public final class InstagramHooks {
             return true;
         }
         if (InstagramSettings.isFeatureActive(InstagramPatchFeature.SPONSORED_FEED_REELS)
-                && (path.contains("ads/inject") || path.contains("sponsored_feed") || path.contains("clips/ad_"))) {
+                && (path.contains("ads/inject")
+                || path.contains("sponsored_feed")
+                || path.contains("clips/ad_")
+                || path.contains("meta_verified/upsell")
+                || path.contains("nme_upsell")
+                || path.contains("subscriptions/upsell")
+                || path.contains("fan_club/upsell"))) {
+            return true;
+        }
+        if (InstagramSettings.isFeatureActive(InstagramPatchFeature.EXPLORE_SEARCH_PURGE)
+                && (path.contains("fbsearch/recent_searches")
+                || path.contains("fbsearch/register_recent_search_click"))) {
             return true;
         }
         return false;
     }
 
-    /** Strips tracking query parameters (igsh, igshid, utm_*, fbclid, etc.) from shared Instagram links. */
+    /**
+     * Tigon network-layer URL filter invoked from {@code TigonRequestBuilder.<init>(String, String)}.
+     * Redirects blocked privacy/ad endpoints to an instant closed loopback port without returning null.
+     */
+    public static String filterTigonUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isEmpty()) return rawUrl;
+        InstagramSignatureExclusiveEngine.observeMediaUrl(rawUrl);
+        maybeArchiveViewOnceMediaUrl(rawUrl);
+        if (shouldBlockRequestPath(rawUrl)) {
+            return "https://127.0.0.1:9/x0r-blocked";
+        }
+        return rawUrl;
+    }
+
+    private static void maybeArchiveViewOnceMediaUrl(String rawUrl) {
+        if (!InstagramSettings.isFeatureActive(InstagramPatchFeature.RECALLED_DM_VIEWONCE_VAULT)) return;
+        String lower = rawUrl.toLowerCase(Locale.ROOT);
+        boolean isViewOnce = lower.contains("visual_item")
+                || lower.contains("ephemeral")
+                || lower.contains("raven")
+                || lower.contains("direct_v2/visual_threads")
+                || (lower.contains("cdninstagram.com") && lower.contains("direct") && (lower.contains(".jpg") || lower.contains(".mp4") || lower.contains(".webp")));
+        if (!isViewOnce) return;
+        if (ARCHIVED_VIEW_ONCE_URLS.size() > 200) {
+            ARCHIVED_VIEW_ONCE_URLS.clear();
+        }
+        if (ARCHIVED_VIEW_ONCE_URLS.add(rawUrl)) {
+            InstagramPowerSuite.archiveRecalledDm(InstagramSettings.getAppContext(), "View-Once", rawUrl, true);
+        }
+    }
+
+    /** Sanitizes copied Instagram URLs when Clipboard Auto-Sanitizer, Clean Share URLs, or Share Domain is active. */
+    public static String sanitizeClipboardText(String input) {
+        if (input == null || input.isEmpty()) return input;
+        String out = input;
+        if (InstagramSettings.isFeatureActive(InstagramPatchFeature.CLIPBOARD_LINK_SANITIZER)
+                || InstagramSettings.isFeatureActive(InstagramPatchFeature.CLEAN_SHARE_URLS)) {
+            out = stripTrackingParams(out);
+        }
+        if (InstagramSettings.isFeatureActive(InstagramPatchFeature.EXTERNAL_BROWSER_SHARE_DOMAIN)) {
+            out = InstagramFeedAndUiApexEngine.rewriteShareDomain(out);
+        }
+        return out;
+    }
+
+    /** Strips tracking query parameters (igsh, igshid, utm_*, fbclid, etc.) and applies custom share domain if active. */
     public static String sanitizeShareUrl(String input) {
         if (input == null || input.isEmpty()) return input;
-        if (!InstagramSettings.isFeatureActive(InstagramPatchFeature.CLEAN_SHARE_URLS)) {
-            return input;
+        String out = input;
+        if (InstagramSettings.isFeatureActive(InstagramPatchFeature.CLEAN_SHARE_URLS)) {
+            out = stripTrackingParams(out);
         }
-        return stripTrackingParams(input);
+        if (InstagramSettings.isFeatureActive(InstagramPatchFeature.EXTERNAL_BROWSER_SHARE_DOMAIN)) {
+            out = InstagramFeedAndUiApexEngine.rewriteShareDomain(out);
+        }
+        return out;
     }
 
     /** Pure deterministic URL sanitizer (exposed for unit tests). */

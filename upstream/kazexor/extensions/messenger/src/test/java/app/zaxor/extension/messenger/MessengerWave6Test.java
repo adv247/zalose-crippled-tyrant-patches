@@ -342,6 +342,22 @@ public class MessengerWave6Test {
         assertTrue("View-Once replay protection stays active even if SECURE_CHAT is ON",
                 MessengerWave7Helpers.shouldPreventViewOnceExpire());
 
+        // 1b. Pure-JVM FLAG_SECURE clearing decision + SECURE_CHAT & AppLock conflict preservation
+        MessengerSettings.setFeatureEnabled(MessengerPatchFeature.SECURE_CHAT, false);
+        int flagSecure = android.view.WindowManager.LayoutParams.FLAG_SECURE;
+        assertTrue("must clear FLAG_SECURE when Ephemeral Capture is ON and AppLock is inactive",
+                MessengerWave7Helpers.shouldClearSecureFlags(flagSecure, false));
+        assertFalse("must skip relayout when FLAG_SECURE bit is not set",
+                MessengerWave7Helpers.shouldClearSecureFlags(0, false));
+        assertFalse("must preserve FLAG_SECURE when MessengerAppLock requires secure window",
+                MessengerWave7Helpers.shouldClearSecureFlags(flagSecure, true));
+        MessengerSettings.setFeatureEnabled(MessengerPatchFeature.SECURE_CHAT, true);
+        assertFalse("must preserve FLAG_SECURE when SECURE_CHAT is ON",
+                MessengerWave7Helpers.shouldClearSecureFlags(flagSecure, false));
+        MessengerSettings.setFeatureEnabled(MessengerPatchFeature.SECURE_CHAT, false);
+        MessengerWave7Helpers.clearEphemeralSecureFlag(null);
+        MessengerWave7Helpers.restoreRecentsScreenshotIfAllowed(null);
+
         // 2. Story freeze only blocks AUTO_PLAY / AUTO_EXIT, never manual TAP/SWIPE
         MessengerSettings.markApplied(MessengerPatchFeature.X0R_STORY_FREEZE_END.id);
         MessengerSettings.setFeatureEnabled(MessengerPatchFeature.X0R_STORY_FREEZE_END, true);
@@ -673,8 +689,48 @@ public class MessengerWave6Test {
 
         // 4. Redacted zero-PII diagnostics report
         String diag = MessengerWave13Helpers.buildRedactedDiagnosticsReport();
-        assertTrue(diag.contains("151"));
+        assertTrue(diag.contains("238"));
         assertTrue(diag.contains("Zero PII"));
+
+        // 4d. Wave 16 (Wave N) name mask, VietQR detector & ghost quick-switch verification
+        MessengerSettings.markApplied(MessengerPatchFeature.X0R_SHOULDER_SURF_NAME_MASK.id);
+        MessengerSettings.setFeatureEnabled(MessengerPatchFeature.X0R_SHOULDER_SURF_NAME_MASK, true);
+        assertFalse("Nguyen Van A".equals(MessengerWave16Helpers.maskContactNameIfEnabled("Nguyen Van A")));
+        assertTrue(MessengerWave16Helpers.isVietQrPayload("00020101021238570010A00000072701270006970436"));
+        assertFalse(MessengerWave16Helpers.isVietQrPayload("hello world"));
+
+        // 4c. Wave 15 (Wave L & M) productivity, anti-scam, decoy PIN & bitrate engine verification
+        assertEquals("19034567890123", MessengerWave15Helpers.extractBankOrParcelCode("Chuyen vao VCB: 19034567890123 nha"));
+        assertEquals("SPXVN0123456789", MessengerWave15Helpers.extractBankOrParcelCode("Ma don SPXVN0123456789 da giao"));
+        MessengerSettings.markApplied(MessengerPatchFeature.X0R_ANTI_SCAM_DETECTOR.id);
+        assertTrue(MessengerWave15Helpers.isLikelyScamMessage("Tuyen CTV viec nhe luong cao ngay 500k"));
+        assertFalse(MessengerWave15Helpers.isLikelyScamMessage("Toi nay di uong tra da khong"));
+        MessengerSettings.markApplied(MessengerPatchFeature.X0R_DECOY_PIN_PANIC_MODE.id);
+        MessengerSettings.setFeatureEnabled(MessengerPatchFeature.X0R_DECOY_PIN_PANIC_MODE, true);
+        MessengerSettings.putString("msg_x0r_decoy_pin", "9999");
+        assertTrue(MessengerWave15Helpers.tryActivateDecoyPin("9999"));
+        assertTrue(MessengerWave15Helpers.isDecoyModeActive());
+        MessengerWave15Helpers.clearDecoyMode();
+        assertFalse(MessengerWave15Helpers.isDecoyModeActive());
+        assertTrue(MessengerWave15Helpers.computeTargetVideoBitrateKbps(60_000L, 24) >= 2000);
+        assertEquals("Minh_Tu", MessengerWave15Helpers.sanitizeSenderFolderName("Minh/Tu"));
+        assertEquals("1. A\n2. B", MessengerWave15Helpers.formatAsQuotedBullets("A\nB"));
+        assertEquals(2, MessengerWave15Helpers.splitLongMessage("a".repeat(500), 300).size());
+
+        // 4b. Wave 14 (Wave I/J/K) telemetry firewall & settings verification
+        MessengerSettings.markApplied(MessengerPatchFeature.X0R_BLOCK_ATTENTION_LOGGING.id);
+        MessengerSettings.markApplied(MessengerPatchFeature.X0R_BLOCK_INBOX_AD_LOGGING.id);
+        MessengerSettings.markApplied(MessengerPatchFeature.X0R_BLOCK_LIVE_CONN_LOGGING.id);
+        assertTrue(MessengerWave14Helpers.shouldDropAnalyticsEvent("vpv_dwell_time_event"));
+        assertTrue(MessengerWave14Helpers.shouldDropAnalyticsEvent("inbox_ad_click"));
+        assertTrue(MessengerWave14Helpers.shouldDropAnalyticsEvent("mqtt_conn_state"));
+        assertFalse(MessengerWave14Helpers.shouldDropAnalyticsEvent("normal_message_sent"));
+        MessengerSettings.setHideIncomingTypingEnabled(true);
+        assertTrue(MessengerSettings.isHideIncomingTypingEnabled());
+        MessengerSettings.setHideIncomingTypingEnabled(false);
+        assertFalse(MessengerSettings.isHideIncomingTypingEnabled());
+        MessengerSettings.setWave14CustomPickerPkg("com.google.android.apps.photos");
+        assertEquals("com.google.android.apps.photos", MessengerSettings.getWave14CustomPickerPkg());
 
         // 5. Meta One App Icons metadata & benefit bypass guard
         assertEquals(8, MessengerWave13Helpers.META_ONE_ICON_OPTIONS.length);
@@ -696,9 +752,18 @@ public class MessengerWave6Test {
         assertTrue(MessengerWave13Helpers.shouldBypassHiddenBenefit("META_SUBS_BENEFIT_STORY_VIEWER_LIST_UPSELL"));
         assertFalse(MessengerWave13Helpers.shouldBypassHiddenBenefit("UNRELATED_BENEFIT"));
 
-        // 7. Quicksnap Daily Vault URL filter
+        // 7. Quicksnap Daily Vault URL filter & candidate ordering
         assertTrue(MessengerQuicksnapVault.isImageCandidateUri("https://scontent.xx.fbcdn.net/v/t1.15752-9/snap.jpg"));
         assertFalse(MessengerQuicksnapVault.isImageCandidateUri("https://video.xx.fbcdn.net/v/clip.mp4"));
+        java.util.List<String> orderedQs = MessengerQuicksnapVault.orderCandidateUrls(java.util.Arrays.asList(
+                "https://scontent.xx.fbcdn.net/v/snap.jpg?oh=abc",
+                "file:///data/user/0/com.facebook.orca/cache/snap.jpg",
+                "https://scontent.xx.fbcdn.net/v/snap.jpg?oh=abc"
+        ));
+        assertEquals(2, orderedQs.size());
+        assertTrue("Local file URI must be tried before remote CDN", orderedQs.get(0).startsWith("file://"));
+        assertEquals("https://scontent.xx.fbcdn.net/v/snap.jpg",
+                MessengerQuicksnapVault.canonicalUrlKey("https://scontent.xx.fbcdn.net/v/snap.jpg?oh=abc&_nc_gid=1"));
 
         // 8. Recalled custom colors & animated text effects
         MessengerSettings.setRecalledBadgeHex("#38BDF8");

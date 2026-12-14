@@ -209,7 +209,8 @@ public final class NetflixSettingsDialog {
                             NetflixPatchFeature.HIDE_PAUSE_ADS,
                             NetflixPatchFeature.DECLUTTER_HOME_FEED,
                             NetflixPatchFeature.MUTE_FEED_TRAILERS,
-                            NetflixPatchFeature.BLOCK_UMA_POPUPS
+                            NetflixPatchFeature.BLOCK_UMA_POPUPS,
+                            NetflixPatchFeature.HOUSEHOLD_PROMPT_GUARD
                     };
                     for (NetflixPatchFeature f : fs) {
                         if (NetflixSettings.isApplied(f)) {
@@ -276,6 +277,19 @@ public final class NetflixSettingsDialog {
             };
             rebuildHero.run();
             root.addView(heroHost);
+            root.addView(AuroraComponents.makeButton(ctx, p,
+                    isViUi() ? "🧪 Mở Cài Đặt & Chẩn Đoán Ẩn Netflix" : "🧪 Open Netflix Hidden Settings & Diagnostics",
+                    1, v -> {
+                        try {
+                            android.content.Intent i = new android.content.Intent();
+                            i.setClassName(activity.getPackageName(), "com.netflix.mediaclient.ui.settings.SettingsActivity");
+                            activity.startActivity(i);
+                        } catch (Throwable ignored) {
+                            android.widget.Toast.makeText(activity,
+                                    isViUi() ? "Menu ẩn bị hạn chế trên bản build này" : "Hidden diagnostics menu restricted on this build",
+                                    android.widget.Toast.LENGTH_SHORT).show();
+                        }
+                    }));
 
             // 2. Pinned Frosted Aurora Search Row (full width; unified Language tile lives in Hero Dock)
             LinearLayout searchRow = new LinearLayout(ctx);
@@ -2087,6 +2101,51 @@ public final class NetflixSettingsDialog {
                 }
             });
             row.addView(reloadBtn);
+        }
+
+        if (NetflixSettings.isApplied(NetflixPatchFeature.TRAKT_SCROBBLER)) {
+            Button traktBtn = makeChipButton(activity, "🔄 Trakt.tv");
+            if (!first) {
+                ((LinearLayout.LayoutParams) traktBtn.getLayoutParams()).setMarginStart(dp(activity, 8));
+            }
+            first = false;
+            traktBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    NetflixTraktScrobbler.openConfigDialog(activity);
+                }
+            });
+            row.addView(traktBtn);
+        }
+
+        if (NetflixSettings.isApplied(NetflixPatchFeature.AI_SUB_TRANSLATOR)) {
+            Button aiSubBtn = makeChipButton(activity, NetflixI18n.t("🤖 AI Dịch Sub", "🤖 AI Sub"));
+            if (!first) {
+                ((LinearLayout.LayoutParams) aiSubBtn.getLayoutParams()).setMarginStart(dp(activity, 8));
+            }
+            first = false;
+            aiSubBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    NetflixAiSubTranslator.openTranslatorConfigDialog(activity);
+                }
+            });
+            row.addView(aiSubBtn);
+        }
+
+        if (NetflixSettings.isApplied(NetflixPatchFeature.RANDOM_EPISODE_PICKER)) {
+            Button randBtn = makeChipButton(activity, NetflixI18n.t("🎲 Ngẫu nhiên", "🎲 Surprise Me"));
+            if (!first) {
+                ((LinearLayout.LayoutParams) randBtn.getLayoutParams()).setMarginStart(dp(activity, 8));
+            }
+            first = false;
+            randBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    activity.startActivity(new android.content.Intent(activity, SurpriseMeActivity.class));
+                }
+            });
+            row.addView(randBtn);
         }
 
         if (NetflixSettings.isApplied(NetflixPatchFeature.EAR_HEALTH_GUARD)) {
