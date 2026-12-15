@@ -39,10 +39,11 @@ internal object FacebookConstants {
     val COMPATIBILITY_FACEBOOK = Compatibility(
         name = "Facebook",
         packageName = PACKAGE_FACEBOOK,
-        description = "Meta Facebook 589.0.0.100.55 with KazeXor 24-patch clean-room Aurora suite: External Browser Redirect, Tracking Link Sanitizer, Anti-Phishing Shield, Sponsored & Meta AI Declutter, OLED Pure Black, 120Hz, Biometric App Lock, and Aurora v6.0 Control Hub.",
+        description = "Meta Facebook 590.1.0.55.111 with KazeXor 24-patch clean-room Aurora suite: External Browser Redirect, Tracking Link Sanitizer, Anti-Phishing Shield, Sponsored & Meta AI Declutter, OLED Pure Black, 120Hz, Biometric App Lock, and Aurora v6.0 Control Hub.",
         appIconColor = 0x1877F2,
         signatures = setOf(CERT_API33, CERT_LEGACY, CERT_PLAY_LINEAGE),
         targets = listOf(
+            AppTarget(version = "590.1.0.55.111", minSdk = 30),
             AppTarget(version = "589.0.0.100.55", minSdk = 30),
         ),
     )
@@ -73,4 +74,28 @@ internal object FacebookFeatureId {
     const val CLONE_PACKAGE = "fb_clone_package"
     const val CUSTOM_APP_NAME = "fb_custom_app_name"
     const val PLAY_STORE_SHIELD = "fb_play_store_shield"
+    const val SCREENSHOT_DETECTOR_SHIELD = "fb_screenshot_detector_shield"
+    const val SUGGESTED_GROUPS_DECLUTTER = "fb_suggested_groups_declutter"
+    const val AUTO_REFRESH_GUARD = "fb_auto_refresh_guard"
+    const val QUICK_TEXT_COPY = "fb_quick_text_copy"
+    const val REELS_AUTO_MUTE = "fb_reels_auto_mute"
+    const val FORCE_HD_PHOTO = "fb_force_hd_photo"
+    const val STEALTH_TYPING_STORY_SEEN = "fb_stealth_typing_story_seen"
+    const val DISABLE_SWIPE_CAMERA_REELS = "fb_disable_swipe_camera_reels"
+    const val COMMENT_SORT_NEWEST = "fb_comment_sort_newest"
+    const val SEARCH_SUGGEST_CLEANER = "fb_search_suggest_cleaner"
+    const val HIDE_ACTIVE_ONLINE_BAR = "fb_hide_active_online_bar"
+    const val DISABLE_FULLSCREEN_WATCH_JUMP = "fb_disable_watch_jump"
+    const val HIDE_BOOST_SELLER_NAGS = "fb_hide_boost_seller_nags"
+    const val DOMAIN_PREVIEW_TOAST = "fb_domain_preview_toast"
+    const val HIDE_MEMORIES_EVENTS_CARDS = "fb_hide_memories_events"
+    const val DISABLE_INAPP_NOTIFY_SOUND = "fb_disable_inapp_sound"
+    const val COMPACT_COMPOSER_BAR = "fb_compact_composer_bar"
+    const val LOW_DATA_CELLULAR_SAVER = "fb_low_data_cellular"
+    const val HIDE_REELS_SPONSORED_OVERLAY = "fb_hide_reels_sponsored_overlay"
+    const val DISABLE_LIVE_SCROLL_AUDIO = "fb_disable_live_scroll_audio"
+    const val CLIPBOARD_LINK_CLEANER = "fb_clipboard_link_cleaner"
+    const val DISABLE_SEARCH_VIDEO_AUTOPLAY = "fb_disable_search_video_autoplay"
+    const val HIDE_CREATOR_FOLLOW_CARDS = "fb_hide_creator_follow_cards"
+    const val COMMENT_PHISHING_LINK_GUARD = "fb_comment_phishing_guard"
 }

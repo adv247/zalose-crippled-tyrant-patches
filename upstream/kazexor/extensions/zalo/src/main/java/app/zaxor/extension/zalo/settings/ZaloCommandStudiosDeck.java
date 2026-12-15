@@ -161,13 +161,13 @@ final class ZaloCommandStudiosDeck {
             pill.setTypeface(Typeface.DEFAULT_BOLD);
             pill.setPadding(dp(activity, 13), dp(activity, 7), dp(activity, 13), dp(activity, 7));
             GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(activity, 14));
+            bg.setCornerRadius(dp(activity, 18));
             if (sel) {
-                bg.setColor(aurora.accent);
-                pill.setTextColor(AuroraTokens.pickOnAccent(aurora.accent));
+                int sigBlue = aurora.dark ? 0xFF0A84FF : 0xFF007AFF;
+                bg.setColor(sigBlue);
+                pill.setTextColor(0xFFFFFFFF);
             } else {
-                bg.setColor(aurora.cardElevated);
-                bg.setStroke(Math.max(1, dp(activity, 1)), aurora.cardBorder);
+                bg.setColor(aurora.dark ? 0xFF1C1C1E : 0xFFE5E5EA);
                 pill.setTextColor(aurora.textSecondary);
             }
             pill.setBackground(bg);
@@ -211,9 +211,12 @@ final class ZaloCommandStudiosDeck {
                 LinearLayout tile = new LinearLayout(activity);
                 tile.setOrientation(LinearLayout.VERTICAL);
                 tile.setGravity(Gravity.CENTER_VERTICAL);
-                tile.setMinimumHeight(dp(activity, 90));
-                tile.setBackground(AuroraGraphics.makeRoundedSurface(activity, aurora, 18f, true, true, dotColor));
-                tile.setPaddingRelative(dp(activity, 12), dp(activity, 11), dp(activity, 12), dp(activity, 11));
+                tile.setMinimumHeight(dp(activity, 88));
+                GradientDrawable tileBg = new GradientDrawable();
+                tileBg.setColor(aurora.dark ? 0xFF1C1C1E : 0xFFFFFFFF);
+                tileBg.setCornerRadius(dp(activity, 16));
+                tile.setBackground(tileBg);
+                tile.setPaddingRelative(dp(activity, 13), dp(activity, 12), dp(activity, 13), dp(activity, 12));
                 tile.setClickable(true);
                 tile.setFocusable(true);
                 AuroraComponents.setButtonRole(tile);
@@ -223,16 +226,19 @@ final class ZaloCommandStudiosDeck {
                 iconHdr.setOrientation(LinearLayout.HORIZONTAL);
                 iconHdr.setGravity(Gravity.CENTER_VERTICAL);
                 AuroraGraphics.IconMedallionView med = new AuroraGraphics.IconMedallionView(activity, item.icon, dotColor, aurora);
-                int medSz = dp(activity, 32);
+                int medSz = dp(activity, 34);
                 iconHdr.addView(med, new LinearLayout.LayoutParams(medSz, medSz));
                 iconHdr.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
-                AuroraGraphics.IconMedallionView chev = new AuroraGraphics.IconMedallionView(
-                    activity, AuroraGraphics.Icon.CHEVRON, aurora.textMuted, aurora);
-                chev.setAlpha(0.75f);
-                iconHdr.addView(chev, new LinearLayout.LayoutParams(dp(activity, 20), dp(activity, 20)));
+                TextView arrow = new TextView(activity);
+                arrow.setText("\u203A");
+                arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+                arrow.setTextColor(aurora.textMuted);
+                arrow.setAlpha(0.55f);
+                arrow.setIncludeFontPadding(false);
+                iconHdr.addView(arrow);
                 LinearLayout.LayoutParams ihLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                ihLp.bottomMargin = dp(activity, 8);
+                ihLp.bottomMargin = dp(activity, 9);
                 tile.addView(iconHdr, ihLp);
 
                 TextView t = new TextView(activity);
@@ -248,7 +254,7 @@ final class ZaloCommandStudiosDeck {
 
                 TextView s = new TextView(activity);
                 s.setText(item.subtitle);
-                s.setTextColor(AuroraTokens.ensureReadableInk(dotColor, aurora.cardElevated, 4.8));
+                s.setTextColor(aurora.textSecondary);
                 s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
                 s.setIncludeFontPadding(false);
                 s.setMaxLines(1);
@@ -515,6 +521,35 @@ final class ZaloCommandStudiosDeck {
                 senior ? (vi ? "Chế độ Bố Mẹ: BẬT" : "Senior Mode: ON") : (vi ? "Ẩn danh • Hẹn ngắt gọi" : "Redact • Call timer"),
                 senior ? "emerald" : "violet", "SECURITY", true, AuroraGraphics.Icon.LOCK,
                 () -> ZaloStealthAndSafetySuite.openStealthSafetyStudio(activity, darkMode, onRefresh)));
+        }
+        if ((f3 & ZaxorSettingsPage.FEATURE3_PHISHING_LINK_GUARD) != 0) {
+            boolean apkGuard = app.zaxor.extension.zalo.privacy.ZaloPrivacyDefenseSuite.isAntiScamApkGuardEnabled(activity);
+            out.add(new StudioTile("privacy_defense_v2",
+                vi ? "Khiên .APK VNeID, Lắc Mờ & Khóa Chat" : "APK Guard, Shake-Blur & Chat Lock",
+                apkGuard ? (vi ? "Chặn .APK: BẬT • 5 khiên" : "APK Guard ON • 5 shields") : (vi ? "Ẩn tin cuối • Bố Mẹ 135%" : "Preview hide • Senior"),
+                apkGuard ? "emerald" : "violet", "SECURITY", true, AuroraGraphics.Icon.SHIELD,
+                () -> app.zaxor.extension.zalo.privacy.ZaloPrivacyDefenseSuite.openStudio(activity, darkMode, vi, onRefresh)));
+        }
+        if ((f3 & (ZaxorSettingsPage.FEATURE3_CHAT_ENTITY_EXTRACTOR | ZaxorSettingsPage.FEATURE3_IMAGE_OCR)) != 0) {
+            out.add(new StudioTile("work_finance_v2",
+                vi ? "Sổ Bill OCR, Hẹn Gửi & Biến {ten}" : "Bank Ledger, Queue & Templates",
+                vi ? "CSV Excel • OCR Danh thiếp" : "CSV • OCR Split • Milestones",
+                "cyan", "WORK", true, AuroraGraphics.Icon.SPARKLE,
+                () -> app.zaxor.extension.zalo.chat.ZaloWorkFinanceSuite.openStudio(activity, darkMode, vi, onRefresh)));
+        }
+        if ((f1 & ZaxorSettingsPage.FEATURE_BUG_LOG) != 0) {
+            out.add(new StudioTile("media_doc_v2",
+                vi ? "Scan B&W, Watermark, Loa Tai & ZIP" : "Doc Scan, Watermark, Earpiece & ZIP",
+                vi ? "Thoại→Dịch • Đóng gói .ZIP" : "Voice→Translate • ZIP Archive",
+                "amber", "MEDIA", true, AuroraGraphics.Icon.EXPORT,
+                () -> app.zaxor.extension.zalo.media.ZaloMediaDocSuite.openStudio(activity, darkMode, vi, onRefresh)));
+        }
+        if ((f2 & ZaxorSettingsPage.FEATURE2_NOTIFICATION_RULES) != 0) {
+            out.add(new StudioTile("productivity_flow_v2",
+                vi ? "Lọc Nhóm, 4G Saver, Ghi Chú Gọi & OTP" : "Group Digest, 4G Saver & Call Memo",
+                vi ? "Dấu đọc dở • Ẩn OTP cũ" : "Reading pin • Hide stale OTP",
+                "emerald", "WORK", true, AuroraGraphics.Icon.BOLT,
+                () -> app.zaxor.extension.zalo.messages.ZaloProductivityFlowSuite.openStudio(activity, darkMode, vi, onRefresh)));
         }
         return out;
     }

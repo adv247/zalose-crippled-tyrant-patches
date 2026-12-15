@@ -668,6 +668,40 @@ public final class ZaxorPrefs {
     public static final String MASTER_PAUSE = "zaxor_master_pause";
     /** In-app UI language override for Zalo X0R: "" (Auto), "vi" (Tiếng Việt), "tr" (Türkçe), or "en" (English). */
     public static final String LANGUAGE_OVERRIDE = "zaxor_language_override";
+    /** Pro in-app camera capture quality mode: 0 = Zalo default, 1 = High (95%), 2 = Pro Lossless (100%). */
+    public static final String CAMERA_CAPTURE_QUALITY_MODE = "camera_capture_quality_mode";
+    /** Anti-expiry Chat File Keeper master toggle (auto-archives downloaded chat files locally); opt-in default off. */
+    public static final String CHAT_FILE_KEEPER_ENABLED = "chat_file_keeper_enabled";
+    /** Chat File Keeper filter: true = documents/archives/audio only (default), false = all downloaded files. */
+    public static final String CHAT_FILE_KEEPER_DOCS_ONLY = "chat_file_keeper_docs_only";
+    /** Chat File Keeper max single-file size in MB (0 = unlimited, 25/50/100/250); default 50. */
+    public static final String CHAT_FILE_KEEPER_MAX_MB = "chat_file_keeper_max_mb";
+    /** Enable 1-tap Delete All Chat Media in conversation long-press menu & Chat Info; opt-in default off. */
+    public static final String DELETE_ALL_CHAT_MEDIA = "delete_all_chat_media";
+    /** Per-account prefix storing per-chat stealth override (0=default, 1=always stealth, 2=always visible). */
+    public static final String PER_CHAT_STEALTH_PREFIX = "per_chat_stealth:";
+    /** Global UI design language: 0 = iOS 27.3 RC Liquid Glass (default), 1 = Android 18 Material 3 Expressive. */
+    public static final String UI_DESIGN_STYLE = "ui_design_style";
+    /** 20 Clean-Room Power Features (distributed cleanly across the 50 Zalo Flagship Suites; all opt-in default false). */
+    public static final String HIDE_LAST_MSG_PREVIEW = "hide_last_msg_preview";
+    public static final String SHAKE_TO_BLUR_PANIC = "shake_to_blur_panic";
+    public static final String PER_CHAT_BIOMETRIC_LOCK = "per_chat_biometric_lock";
+    public static final String ANTI_SCAM_APK_GUARD = "anti_scam_apk_guard";
+    public static final String SENIOR_SAFE_MODE = "senior_safe_mode_v2";
+    public static final String SCHEDULED_SEND_QUEUE = "scheduled_send_queue";
+    public static final String SMART_TEMPLATE_VARS = "smart_template_vars";
+    public static final String SMART_OCR_ENTITIES = "smart_ocr_entities";
+    public static final String CONTACT_MILESTONES = "contact_milestones";
+    public static final String WATERMARK_PRESETS = "watermark_presets";
+    public static final String DOC_BW_SCAN_FILTER = "doc_bw_scan_filter";
+    public static final String AUTO_EARPIECE_VOICE = "auto_earpiece_voice";
+    public static final String VOICE_TO_TRANSLATE = "voice_to_translate";
+    public static final String CHAT_MEDIA_ZIP_ARCHIVE = "chat_media_zip_archive";
+    public static final String SMART_GROUP_DIGEST = "smart_group_digest";
+    public static final String CELLULAR_ULTRA_SAVER = "cellular_ultra_saver";
+    public static final String IN_CALL_QUICK_MEMO = "in_call_quick_memo";
+    public static final String READING_POSITION_PIN = "reading_position_pin";
+    public static final String AUTO_HIDE_STALE_OTP_OA = "auto_hide_stale_otp_oa";
     public static final String SAVED_ONLINE_SHARING = "saved_online_sharing";
 
     public static SharedPreferences of(Context context) {
@@ -700,7 +734,10 @@ public final class ZaxorPrefs {
         if (context == null) return;
         of(context).edit().putBoolean(MASTER_PAUSE, paused).apply();
         try {
-            app.zaxor.extension.zalo.messages.FastNotifications.invalidateCache();
+            app.zaxor.extension.zalo.messages.FastNotifications.onMasterPauseChanged(context, paused);
+        } catch (Throwable ignored) { }
+        try {
+            app.zaxor.extension.zalo.messages.ZaloDynamicIsland.onMasterPauseChanged(paused);
         } catch (Throwable ignored) { }
         try {
             app.zaxor.extension.zalo.messages.CleanChatList.invalidateCache();
@@ -728,6 +765,12 @@ public final class ZaxorPrefs {
         } catch (Throwable ignored) { }
         try {
             app.zaxor.extension.zalo.extras.ZaloRemoteConfig.invalidateCache();
+        } catch (Throwable ignored) { }
+        try {
+            app.zaxor.extension.zalo.chat.PerChatStealthRules.invalidateCache();
+        } catch (Throwable ignored) { }
+        try {
+            app.zaxor.extension.zalo.media.CameraQualityEngine.invalidateCache();
         } catch (Throwable ignored) { }
     }
 

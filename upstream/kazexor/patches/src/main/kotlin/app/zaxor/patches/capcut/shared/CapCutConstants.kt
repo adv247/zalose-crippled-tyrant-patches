@@ -39,10 +39,11 @@ internal object CapCutConstants {
     val COMPATIBILITY_CAPCUT = Compatibility(
         name = "CapCut",
         packageName = PACKAGE_CAPCUT,
-        description = "ByteDance CapCut 20.5.0 with KazeXor 22-patch clean-room Aurora studio suite: Hot-Start Splash Ad Skipper, Clean Watermark Guard, 9:16 Safe-Zone Framing Grid, 120Hz Timeline, Keep Screen Awake During Export, OLED Studio, Biometric Project Vault Lock, and Aurora v6.0 Control Hub.",
+        description = "ByteDance CapCut 20.6.0 with KazeXor 22-patch clean-room Aurora studio suite: Hot-Start Splash Ad Skipper, Clean Watermark Guard, 9:16 Safe-Zone Framing Grid, 120Hz Timeline, Keep Screen Awake During Export, OLED Studio, Biometric Project Vault Lock, and Aurora v6.0 Control Hub.",
         appIconColor = 0x00C2FF,
         signatures = setOf(CERT_BYTEDANCE, CERT_PLAY_LINEAGE),
         targets = listOf(
+            AppTarget(version = "20.6.0", minSdk = 23),
             AppTarget(version = "20.5.0", minSdk = 23),
         ),
     )
@@ -71,4 +72,27 @@ internal object CapCutFeatureId {
     const val CLONE_PACKAGE = "cc_clone_package"
     const val CUSTOM_APP_NAME = "cc_custom_app_name"
     const val PLAY_STORE_SHIELD = "cc_play_store_shield"
+    const val WATERMARK_FILTER_SUPPRESSOR = "cc_watermark_filter_suppressor"
+    const val ENDING_CLIP_AUTO_SKIP = "cc_ending_clip_auto_skip"
+    const val TEMPLATE_PREVIEW_MUTE = "cc_template_preview_mute"
+    const val CLOUD_SYNC_NAG_SILENCER = "cc_cloud_sync_nag_silencer"
+    const val RENDER_CACHE_PRUNER = "cc_render_cache_pruner"
+    const val DRAFT_LOCAL_BACKUP = "cc_draft_local_backup"
+    const val TIMELINE_LANDSCAPE_PRECISION = "cc_timeline_landscape_precision"
+    const val CUSTOM_BRAND_LOGO_OVERLAY = "cc_custom_brand_logo_overlay"
+    const val ASPECT_RATIO_MULTI_GUIDE = "cc_aspect_ratio_multi_guide"
+    const val TUTORIAL_TOOLTIP_SILENCER = "cc_tutorial_tooltip_silencer"
+    const val AUDIO_PEAK_CLIPPING_GUARD = "cc_audio_peak_clipping_guard"
+    const val AI_CHIP_DECLUTTER = "cc_ai_chip_declutter"
+    const val EXPORT_THERMAL_GUARD = "cc_export_thermal_guard"
+    const val HIDE_COMMERCE_STORE_UPSELLS = "cc_hide_commerce_upsells"
+    const val AUTODIM_PREVIEW_CONTROLS = "cc_autodim_preview_controls"
+    const val EXPORT_BITRATE_REFERENCE = "cc_export_bitrate_reference"
+    const val DISABLE_SCRUB_HAPTIC_SPAM = "cc_disable_scrub_haptic"
+    const val DISABLE_VIRAL_SOUND_SUGGEST = "cc_disable_viral_sound_suggest"
+    const val EXPORT_COMPLETE_SCREEN_SAVER = "cc_export_complete_screen_saver"
+    const val COMPACT_PROJECT_LIST_VIEW = "cc_compact_project_list"
+    const val HIDE_CAPTION_PAID_LABELS = "cc_hide_caption_paid_labels"
+    const val CLEAN_AUDIO_EXPORT_HELPER = "cc_clean_audio_export_helper"
+    const val LARGE_DRAFT_THUMBNAILS = "cc_large_draft_thumbnails"
 }

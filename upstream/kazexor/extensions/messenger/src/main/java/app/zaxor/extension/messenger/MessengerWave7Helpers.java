@@ -8,6 +8,8 @@
  */
 package app.zaxor.extension.messenger;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.KeyguardManager;
@@ -388,11 +390,68 @@ public final class MessengerWave7Helpers {
     // ── 4. Story Freeze At End ──────────────────────────────────────────────
 
     /**
+     * Returns {@code true} when Story Freeze At End is active.
+     */
+    public static boolean isStoryFreezeEnabled() {
+        return MessengerSettings.isActive(MessengerPatchFeature.X0R_STORY_FREEZE_END);
+    }
+
+    /**
+     * Issue #169: Replaces {@code ValueAnimator.addListener(AnimatorListener)} inside
+     * {@code MontageProgressIndicatorView}. Wraps Meta's R8-merged listener so when Story Freeze
+     * is ON, {@code onAnimationEnd} is suppressed cleanly (holding the Story at 100% indefinitely
+     * without advancing to the next card or user, while preserving manual taps/swipes).
+     */
+    public static void addStoryProgressListener(Animator animator, final Animator.AnimatorListener original) {
+        if (animator == null) return;
+        if (original == null) {
+            animator.addListener(null);
+            return;
+        }
+        animator.addListener(new AnimatorListenerAdapter() {
+            private boolean wasCancelled;
+
+            @Override
+            public void onAnimationStart(Animator animation) {
+                wasCancelled = false;
+                original.onAnimationStart(animation);
+            }
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                wasCancelled = true;
+                original.onAnimationCancel(animation);
+            }
+
+            @Override
+            public void onAnimationRepeat(Animator animation) {
+                original.onAnimationRepeat(animation);
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (!wasCancelled && isStoryFreezeEnabled()) {
+                    return;
+                }
+                original.onAnimationEnd(animation);
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation, boolean isReverse) {
+                if (!wasCancelled && isStoryFreezeEnabled()) {
+                    return;
+                }
+                original.onAnimationEnd(animation);
+            }
+        });
+    }
+
+    /**
      * Returns {@code true} to hold the current Story on screen when auto-advance fires
      * ({@code AUTO_PLAY} / {@code AUTO_EXIT}), while allowing all manual user taps/swipes.
      */
     public static boolean shouldFreezeStoryAdvance(String triggerReason) {
-        if (!MessengerSettings.isActive(MessengerPatchFeature.X0R_STORY_FREEZE_END)) {
+        if (!isStoryFreezeEnabled()) {
             return false;
         }
         return isAutoAdvanceTrigger(triggerReason);
@@ -403,7 +462,8 @@ public final class MessengerWave7Helpers {
         String up = triggerReason.trim().toUpperCase(Locale.ROOT);
         if (up.contains("TAP") || up.contains("SWIPE") || up.contains("CLICK")
                 || up.contains("MANUAL") || up.contains("USER") || up.contains("BACK")
-                || up.contains("CLOSE") || up.contains("DISMISS") || up.contains("PREV")) {
+                || up.contains("CLOSE") || up.contains("DISMISS") || up.contains("PREV")
+                || up.contains("SEND") || up.contains("REPLY")) {
             return false;
         }
         return up.startsWith("AUTO")
@@ -411,9 +471,11 @@ public final class MessengerWave7Helpers {
                 || up.contains("AUTO_ADVANCE")
                 || up.contains("AUTO_EXIT")
                 || up.contains("TIMER")
+                || up.contains("TIMEOUT")
                 || up.contains("COMPLETE")
                 || up.contains("EXPIRE")
-                || up.contains("FINISH");
+                || up.contains("FINISH")
+                || up.endsWith("_END");
     }
 
     // ── 5. Silent Incoming Call Shield ──────────────────────────────────────
