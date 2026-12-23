@@ -13,7 +13,7 @@
 | zeldrisho/morphe-patches | 7503e6fe0ae1147cbefa50466392f2f57f3c4a87 |
 | mnhqngl/quang-patches | 596c0b30ec08223b4d445ecedfc8e18e080c95a2 |
 | rustybrozen/anhpan-patches | 6682552142777a4ebebed26b54cfab9ccd0c3dd2 |
-| ElectroHeavenVN/morphe-patches | c30a474bc9e8aa95386844b72c221685970b2eec |
+| ElectroHeavenVN/morphe-patches | ee2ebf25bb996bea2426b64d1b5957a065a50f17 |
 | segfawlt/morphe-patches-zalo | 066754009e4ef8971b6cd2d437a26b5bdcc38499 |
 <!-- SECONDARY:END -->
 
