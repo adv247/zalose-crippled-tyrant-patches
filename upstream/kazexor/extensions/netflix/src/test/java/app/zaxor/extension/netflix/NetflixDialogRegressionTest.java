@@ -12,6 +12,35 @@ import org.junit.Test;
 import java.util.Locale;
 
 public class NetflixDialogRegressionTest {
+    @Test
+    public void nativeStartupSkipsIsolatedServices() {
+        assertTrue(NetflixRuntime.supportsNativeStartup(34, false));
+        assertFalse(NetflixRuntime.supportsNativeStartup(34, true));
+        assertTrue(NetflixRuntime.supportsNativeStartup(35, false));
+        assertTrue(NetflixRuntime.supportsNativeStartup(36, false));
+        assertTrue(NetflixRuntime.supportsNativeStartup(37, false));
+        assertFalse(NetflixRuntime.supportsNativeStartup(37, true));
+        NetflixRuntime.onAttachBaseContext(null);
+        NetflixRuntime.onApplicationCreate(null);
+        NetflixSettings.clearTestState();
+        NetflixRuntime.markApplied(NetflixPatchFeature.BYPASS_TAMPER.id);
+        assertFalse(NetflixSettings.isApplied(NetflixPatchFeature.BYPASS_TAMPER));
+    }
+
+    @Test
+    public void lookupRequiresAnInstalledOwnerInBothMenus() {
+        NetflixSettings.clearTestState();
+        try {
+            assertFalse(NetflixSettingsDialog.hasMediaLookup());
+            NetflixSettings.markApplied(NetflixPatchFeature.WATCHLIST_NOTES.id);
+            assertTrue(NetflixSettingsDialog.hasMediaLookup());
+            NetflixSettings.clearTestState();
+            NetflixSettings.markApplied(NetflixPatchFeature.HIDDEN_CATEGORIES.id);
+            assertTrue(NetflixSettingsDialog.hasMediaLookup());
+        } finally {
+            NetflixSettings.clearTestState();
+        }
+    }
 
     @Test
     public void isViUiRespectsNonVietnameseExplicitAuroraLocalesEvenOnVietnameseSystem() {
