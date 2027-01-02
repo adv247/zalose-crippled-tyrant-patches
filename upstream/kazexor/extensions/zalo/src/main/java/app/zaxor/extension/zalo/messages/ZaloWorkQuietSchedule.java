@@ -221,12 +221,26 @@ public final class ZaloWorkQuietSchedule {
         return load(context).enabled;
     }
 
+    /** Returns true when Quiet Hours are enabled and the current clock/day falls inside the window. */
+    public static boolean isQuietNow(Context context) {
+        if (context == null || ZaxorPrefs.isMasterPaused(context)) return false;
+        ScheduleConfig cfg = load(context);
+        if (!cfg.enabled) return false;
+        Calendar cal = Calendar.getInstance();
+        return isInQuietWindow(
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE),
+            cal.get(Calendar.DAY_OF_WEEK),
+            cfg);
+    }
+
     /** Runtime hook called from {@link NotificationRules#shouldBlockNotification(int, Notification)}. */
     public static boolean shouldSilenceNotification(Context context, int notificationId,
             Notification notification, boolean isProtectedCall) {
         try {
             if (context == null || notification == null || isProtectedCall) return false;
             if (ZaxorPrefs.isMasterPaused(context)) return false;
+            app.zaxor.extension.zalo.chat.GhostMode.syncScheduledGhost(context);
             ScheduleConfig cfg = load(context);
             if (!cfg.enabled) return false;
             Calendar cal = Calendar.getInstance();
